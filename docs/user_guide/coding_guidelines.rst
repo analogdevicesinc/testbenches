@@ -1,10 +1,10 @@
 .. _coding_guidelines:
 
 ADI Testbenches coding guidelines
-===============================================================================
+================================================================================
 
 1. Introduction
--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
 
 This document contains coding and documentation guidelines which must be
 followed by all HDL testbenches.
@@ -17,10 +17,10 @@ applicable here. In addition, there are a set of rules for System Verilog,
 listed below.
 
 2. Coding style
--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
 
 A. Naming
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **A1**
 
@@ -53,7 +53,7 @@ File names should be composed in the following way:
   implemented in the VIP interface
 
 B. General
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **B1**
 
@@ -102,7 +102,7 @@ Forever statement must be used instead of while(1).
 
 Incorrect:
 
-.. code-block::
+.. code-block:: systemverilog
 
    while(1) begin
      ...
@@ -110,7 +110,7 @@ Incorrect:
 
 Correct:
 
-.. code-block::
+.. code-block:: systemverilog
 
    forever begin
      ...
@@ -226,8 +226,8 @@ Correct:
 
 **B11**
 
-Parameters, local parameters and defines must not store values of type ``time``.
-Store the numeric value and apply the time scale where it is used.
+Parameters, local parameters and defines must not store values of type
+``time``. Store the numeric value and apply the time scale where it is used.
 
 .. _example-b11:
 
@@ -279,7 +279,7 @@ Correct:
 no other way of controlling a signal.
 
 C. Design Under Test
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **C1**
 
@@ -327,12 +327,12 @@ Set FPGA part number in system_project.tcl:
 
 **C4**
 
-All configuration parameters must be defined in the ad_project_params associative
-array.
+All configuration parameters must be defined in the ad_project_params
+associative array.
 
 .. _example-c4:
 
-.. code-block::
+.. code-block:: tcl
 
    global ad_project_params
 
@@ -426,7 +426,7 @@ Correct:
    status = dma_api.get_status();
 
 D. Methods
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **D1**
 
@@ -541,8 +541,8 @@ Correct:
 
 **D6**
 
-On method calls, argument names must be specified alongside the argument values,
-except for logging, macros and system function calls.
+On method calls, argument names must be specified alongside the argument
+values, except for logging, macros and system function calls.
 
 .. _example-d6:
 
@@ -600,13 +600,14 @@ width specification.
    endfunction: is_busy
 
 E. Event scheduling
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **E1**
 
-Event synchronization between multiple threads should be avoided, unless the user
-is very familiar with the simulation scheduler and knows about all of the corner
-cases that may arise using multiple threads or there is no other way around it.
+Event synchronization between multiple threads should be avoided, unless the
+user is very familiar with the simulation scheduler and knows about all of the
+corner cases that may arise using multiple threads or there is no other way
+around it.
 
 **E2**
 
@@ -635,8 +636,8 @@ Correct:
 
 **E4**
 
-Arbitrary delay events must be used only when there is no other option. Wait for
-a signal change, a register value to match a given value or an event to be
+Arbitrary delay events must be used only when there is no other option. Wait
+for a signal change, a register value to match a given value or an event to be
 triggered instead.
 
 .. _example-e4:
@@ -658,7 +659,7 @@ Correct:
    @(transfer_done_event);
 
 F. Reporting
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **F1**
 
@@ -696,8 +697,8 @@ inherit these functions.
 **F4**
 
 Error messages should be used where the simulation may continue if something is
-not working as expected. In every other instance, where the simulation must halt
-immediately, use fatal messages.
+not working as expected. In every other instance, where the simulation must
+halt immediately, use fatal messages.
 
 .. _example-f4:
 
@@ -710,13 +711,15 @@ immediately, use fatal messages.
 
 Verbosity settings must be set as follows:
 
-* ADI_VERBOSITY_NONE: Only for simulation randomization state and simulation done messages
-* ADI_VERBOSITY_LOW: All info messages inside the test program, with the exceptions of ADI_VERBOSITY_NONE
+* ADI_VERBOSITY_NONE: Only for simulation randomization state and simulation
+  done messages
+* ADI_VERBOSITY_LOW: All info messages inside the test program, with the
+  exceptions of ADI_VERBOSITY_NONE
 * ADI_VERBOSITY_MEDIUM: Inside drivers
 * ADI_VERBOSITY_HIGH: Inside VIP modules, regmaps, utilities
 
 G. Classes
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **G1**
 
@@ -747,7 +750,8 @@ Correct:
 
    // always assigned by the parent, invisible to child classes
    local int class_id;
-   // both parent and child might need access to it, but prevent the outside from accessing it
+   // both parent and child might need access to it, but prevent the outside
+   // from accessing it
    protected int device_address;
 
    task access_device();
@@ -756,8 +760,8 @@ Correct:
 
 **G3**
 
-adi_fifo or adi_lifo must be used for queues to avoid push-pull/front-back style
-differences and other issues.
+adi_fifo or adi_lifo must be used for queues to avoid push-pull/front-back
+style differences and other issues.
 
 .. _example-g3:
 
@@ -776,7 +780,7 @@ Checker or scoreboard class should be used whenever comparing data streams.
 Checker and scoreboard classes must use a subscriber class to get data.
 
 H. VIP
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **H1**
 
@@ -866,7 +870,8 @@ Correct:
 
 **H4**
 
-VIP drivers, monitors and sequencers must not be instantiated outside of the agent.
+VIP drivers, monitors and sequencers must not be instantiated outside of the
+agent.
 
 **H5**
 
@@ -1013,7 +1018,7 @@ Correct:
    io_vip.set_io(.o(1'b0));
 
 I. API
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **I1**
 
@@ -1022,8 +1027,8 @@ parameterized with the same parameters using a macro.
 
 **I2**
 
-APIs with registermaps must have a sanity test implemented. Exceptions are those
-that don't have Version, Magic and Scratch registers.
+APIs with registermaps must have a sanity test implemented. Exceptions are
+those that don't have Version, Magic and Scratch registers.
 
 .. _example-i2:
 
@@ -1074,7 +1079,7 @@ Correct:
     .data(32'h0000_0001));
 
 J. Environment
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **J1**
 
@@ -1116,7 +1121,7 @@ New environments should be created with the intent to be reused in other
 testbenches.
 
 K. Randomization
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **K1**
 
@@ -1184,10 +1189,10 @@ The testbench should have a randomized configuration file paired with a
 randomized testbench.
 
 3. Annexes
--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
 
 Annex 1 System Verilog file format (different use-cases)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 4. References
--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------

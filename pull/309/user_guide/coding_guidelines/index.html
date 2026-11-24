@@ -8,7 +8,7 @@
 
     <title>ADI Testbenches coding guidelines &#8212; Testbenches  documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=07ad7716" />
+    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=6cfc7fee" />
     <link rel="stylesheet" type="text/css" href="../../_static/custom.css" />
     <script async="async" src="../../_static/app.umd.js?v=2fe15c61"></script>
     <link rel="icon" href="../../_static/icon.svg"/>
@@ -335,15 +335,15 @@ must be printed and the <code class="docutils literal notranslate"><span class="
 <p><strong>B4</strong></p>
 <p>Forever statement must be used instead of while(1).</p>
 <p id="example-b4">Incorrect:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">while</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="n">begin</span>
-  <span class="o">...</span>
-<span class="n">end</span>
+<div class="highlight-systemverilog notranslate"><div class="highlight"><pre><span></span><span class="k">while</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="k">begin</span>
+<span class="w">  </span><span class="p">...</span>
+<span class="k">end</span>
 </pre></div>
 </div>
 <p>Correct:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">forever</span> <span class="n">begin</span>
-  <span class="o">...</span>
-<span class="n">end</span>
+<div class="highlight-systemverilog notranslate"><div class="highlight"><pre><span></span><span class="k">forever</span><span class="w"> </span><span class="k">begin</span>
+<span class="w">  </span><span class="p">...</span>
+<span class="k">end</span>
 </pre></div>
 </div>
 <p><strong>B5</strong></p>
@@ -420,8 +420,8 @@ case use <code class="docutils literal notranslate"><span class="pre">localparam
 </pre></div>
 </div>
 <p><strong>B11</strong></p>
-<p>Parameters, local parameters and defines must not store values of type <code class="docutils literal notranslate"><span class="pre">time</span></code>.
-Store the numeric value and apply the time scale where it is used.</p>
+<p>Parameters, local parameters and defines must not store values of type
+<code class="docutils literal notranslate"><span class="pre">time</span></code>. Store the numeric value and apply the time scale where it is used.</p>
 <p id="example-b11">Incorrect:</p>
 <div class="highlight-systemverilog notranslate"><div class="highlight"><pre><span></span><span class="k">localparam</span><span class="w"> </span><span class="kt">time</span><span class="w"> </span><span class="n">TIMEOUT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">10</span><span class="n">us</span><span class="p">;</span>
 
@@ -487,28 +487,28 @@ of the HDL projects.</p>
 </pre></div>
 </div>
 <p><strong>C4</strong></p>
-<p>All configuration parameters must be defined in the ad_project_params associative
-array.</p>
-<div class="highlight-default notranslate" id="example-c4"><div class="highlight"><pre><span></span>global ad_project_params
+<p>All configuration parameters must be defined in the ad_project_params
+associative array.</p>
+<div class="highlight-tcl notranslate" id="example-c4"><div class="highlight"><pre><span></span><span class="k">global</span><span class="w"> </span>ad_project_params
 
-set ad_project_params(DATA_WIDTH) 16
+<span class="k">set</span><span class="w"> </span>ad_project_params<span class="k">(</span><span class="nv">DATA_WIDTH</span><span class="k">)</span><span class="w"> </span><span class="mi">16</span>
 
-set rx_dma_cfg [list \
-  DMA_TYPE_SRC 1 \
-  DMA_TYPE_DEST 0 \
-  ID 0 \
-  AXI_SLICE_SRC 1 \
-  AXI_SLICE_DEST 1 \
-  SYNC_TRANSFER_START 0 \
-  DMA_LENGTH_WIDTH 24 \
-  DMA_2D_TRANSFER 0 \
-  MAX_BYTES_PER_BURST 4096 \
-  CYCLIC 0 \
-  DMA_DATA_WIDTH_SRC 32 \
-  DMA_DATA_WIDTH_DEST 32 \
-]
+<span class="k">set</span><span class="w"> </span>rx_dma_cfg<span class="w"> </span><span class="k">[</span><span class="nb">list</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">DMA_TYPE_SRC</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">DMA_TYPE_DEST</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">ID</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">AXI_SLICE_SRC</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">AXI_SLICE_DEST</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">SYNC_TRANSFER_START</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">DMA_LENGTH_WIDTH</span><span class="w"> </span><span class="mi">24</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">DMA_2D_TRANSFER</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">MAX_BYTES_PER_BURST</span><span class="w"> </span><span class="mi">4096</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">CYCLIC</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">DMA_DATA_WIDTH_SRC</span><span class="w"> </span><span class="mi">32</span><span class="w"> </span><span class="err">\</span>
+<span class="w">  </span><span class="nv">DMA_DATA_WIDTH_DEST</span><span class="w"> </span><span class="mi">32</span><span class="w"> </span><span class="err">\</span>
+<span class="k">]</span>
 
-set ad_project_params(rx_dma_cfg) $rx_dma_cfg
+<span class="k">set</span><span class="w"> </span>ad_project_params<span class="k">(</span><span class="nv">rx_dma_cfg</span><span class="k">)</span><span class="w"> </span><span class="nv">$rx_dma_cfg</span>
 </pre></div>
 </div>
 <p><strong>C5</strong></p>
@@ -636,8 +636,8 @@ chance that forgetting to modify the argument value in a call causes issues.</p>
 </pre></div>
 </div>
 <p><strong>D6</strong></p>
-<p>On method calls, argument names must be specified alongside the argument values,
-except for logging, macros and system function calls.</p>
+<p>On method calls, argument names must be specified alongside the argument
+values, except for logging, macros and system function calls.</p>
 <p id="example-d6">Incorrect:</p>
 <div class="highlight-systemverilog notranslate"><div class="highlight"><pre><span></span><span class="n">dma_api</span><span class="p">.</span><span class="n">setup_transfer</span><span class="p">(</span><span class="mi">1024</span><span class="p">,</span><span class="w"> </span><span class="mb">1'b0</span><span class="p">);</span>
 </pre></div>
@@ -678,9 +678,10 @@ width specification.</p>
 <section id="e-event-scheduling">
 <h3>E. Event scheduling<a class="headerlink" href="#e-event-scheduling" title="Link to this heading"></a></h3>
 <p><strong>E1</strong></p>
-<p>Event synchronization between multiple threads should be avoided, unless the user
-is very familiar with the simulation scheduler and knows about all of the corner
-cases that may arise using multiple threads or there is no other way around it.</p>
+<p>Event synchronization between multiple threads should be avoided, unless the
+user is very familiar with the simulation scheduler and knows about all of the
+corner cases that may arise using multiple threads or there is no other way
+around it.</p>
 <p><strong>E2</strong></p>
 <p>#0 and #1 delay must be removed and the logic around it changed. Leaving #0 and
 #1 would mean that synchronization between events is not properly handled and
@@ -697,8 +698,8 @@ it’s prone to error if not used exactly the way it was intended to be used.</p
 </pre></div>
 </div>
 <p><strong>E4</strong></p>
-<p>Arbitrary delay events must be used only when there is no other option. Wait for
-a signal change, a register value to match a given value or an event to be
+<p>Arbitrary delay events must be used only when there is no other option. Wait
+for a signal change, a register value to match a given value or an event to be
 triggered instead.</p>
 <p id="example-e4">Incorrect:</p>
 <div class="highlight-systemverilog notranslate"><div class="highlight"><pre><span></span><span class="c1">// hoping that the transfer is done by now</span>
@@ -735,8 +736,8 @@ inherit these functions.</p>
 </div>
 <p><strong>F4</strong></p>
 <p>Error messages should be used where the simulation may continue if something is
-not working as expected. In every other instance, where the simulation must halt
-immediately, use fatal messages.</p>
+not working as expected. In every other instance, where the simulation must
+halt immediately, use fatal messages.</p>
 <div class="highlight-systemverilog notranslate" id="example-f4"><div class="highlight"><pre><span></span><span class="k">this</span><span class="p">.</span><span class="n">error</span><span class="p">($</span><span class="n">sformatf</span><span class="p">(</span><span class="s">"Error, but can continue"</span><span class="p">));</span>
 <span class="k">this</span><span class="p">.</span><span class="n">fatal</span><span class="p">($</span><span class="n">sformatf</span><span class="p">(</span><span class="s">"Error and cannot continue"</span><span class="p">));</span>
 </pre></div>
@@ -744,8 +745,10 @@ immediately, use fatal messages.</p>
 <p><strong>F5</strong></p>
 <p>Verbosity settings must be set as follows:</p>
 <ul class="simple">
-<li><p>ADI_VERBOSITY_NONE: Only for simulation randomization state and simulation done messages</p></li>
-<li><p>ADI_VERBOSITY_LOW: All info messages inside the test program, with the exceptions of ADI_VERBOSITY_NONE</p></li>
+<li><p>ADI_VERBOSITY_NONE: Only for simulation randomization state and simulation
+done messages</p></li>
+<li><p>ADI_VERBOSITY_LOW: All info messages inside the test program, with the
+exceptions of ADI_VERBOSITY_NONE</p></li>
 <li><p>ADI_VERBOSITY_MEDIUM: Inside drivers</p></li>
 <li><p>ADI_VERBOSITY_HIGH: Inside VIP modules, regmaps, utilities</p></li>
 </ul>
@@ -770,7 +773,8 @@ protected and local keywords where it makes sense.</p>
 <p>Correct:</p>
 <div class="highlight-systemverilog notranslate"><div class="highlight"><pre><span></span><span class="c1">// always assigned by the parent, invisible to child classes</span>
 <span class="k">local</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">class_id</span><span class="p">;</span>
-<span class="c1">// both parent and child might need access to it, but prevent the outside from accessing it</span>
+<span class="c1">// both parent and child might need access to it, but prevent the outside</span>
+<span class="c1">// from accessing it</span>
 <span class="k">protected</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">device_address</span><span class="p">;</span>
 
 <span class="k">task</span><span class="w"> </span><span class="n">access_device</span><span class="p">();</span>
@@ -779,8 +783,8 @@ protected and local keywords where it makes sense.</p>
 </pre></div>
 </div>
 <p><strong>G3</strong></p>
-<p>adi_fifo or adi_lifo must be used for queues to avoid push-pull/front-back style
-differences and other issues.</p>
+<p>adi_fifo or adi_lifo must be used for queues to avoid push-pull/front-back
+style differences and other issues.</p>
 <div class="highlight-systemverilog notranslate" id="example-g3"><div class="highlight"><pre><span></span><span class="n">adi_fifo</span><span class="w"> </span><span class="p">#(</span><span class="n">data_length</span><span class="p">)</span><span class="w"> </span><span class="n">fifo_buffer</span><span class="p">;</span>
 
 <span class="n">fifo_buffer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
@@ -862,7 +866,8 @@ differences and other issues.</p>
 </pre></div>
 </div>
 <p><strong>H4</strong></p>
-<p>VIP drivers, monitors and sequencers must not be instantiated outside of the agent.</p>
+<p>VIP drivers, monitors and sequencers must not be instantiated outside of the
+agent.</p>
 <p><strong>H5</strong></p>
 <p>VIP agents, drivers, monitors and sequencers should not be parameterizable.
 These classes should read parameter values from the interface class, which has
@@ -973,8 +978,8 @@ test program, when assigning it to a class.</p>
 <p>APIs that can control an IP that has a parameterizable registermap must also be
 parameterized with the same parameters using a macro.</p>
 <p><strong>I2</strong></p>
-<p>APIs with registermaps must have a sanity test implemented. Exceptions are those
-that don’t have Version, Magic and Scratch registers.</p>
+<p>APIs with registermaps must have a sanity test implemented. Exceptions are
+those that don’t have Version, Magic and Scratch registers.</p>
 <div class="highlight-systemverilog notranslate" id="example-i2"><div class="highlight"><pre><span></span><span class="k">task</span><span class="w"> </span><span class="n">sanity_test</span><span class="p">();</span>
 <span class="w">  </span><span class="c1">// check version compatibility</span>
 <span class="w">  </span><span class="p">...</span>

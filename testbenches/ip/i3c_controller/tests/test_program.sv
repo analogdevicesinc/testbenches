@@ -111,6 +111,7 @@ localparam  I3C_CCC_CMD_DISEC  = {3'b100, 12'd1, 7'b0, 1'b0};
 // CCC, length 0
 localparam I3C_CCC_CMD_ENTDAA  = {3'b100, 12'd0, 7'b0, 1'b0};
 // Bus pattern, command 1 selects the pattern type
+localparam I3C_CMD_CCC_DEF      = 1'b1;
 localparam I3C_CMD_PATTERN      = {1'b1, 23'd0};
 localparam I3C_PATTERN_TRP      = 32'd0;
 localparam I3C_PATTERN_HDR_EXIT = 32'd1;
@@ -400,23 +401,93 @@ task ccc_i3c_test;
 
   // Test #1c, Direct Write RSTACT targets one attached I3C device.
   `INFO(("CCC I3C Test #1c"), ADI_VERBOSITY_LOW);
+  // The Defining Byte is sent before the Sr, and no data after the address.
   queue_rstact(DEVICE_DA1, 1'b0);
-  `WAIT (`DUT_I3C_WORD.st == `CMDW_TARGET_ADDR_PP, 100000);
-  if (`DUT_I3C_WORD.cmdw_body !== {DEVICE_DA1[6:0], 1'b0}) begin
-    `FATAL(("Direct RSTACT targeted the wrong device"));
-  end
   `WAIT (`DUT_I3C_WORD.st == `CMDW_MSG_TX, 100000);
   if (`DUT_I3C_WORD.cmdw_body !== 8'h01) begin
     `FATAL(("Direct RSTACT Defining Byte was not transmitted"));
   end
+  `WAIT (`DUT_I3C_WORD.st != `CMDW_MSG_TX, 100000);
+  if (`DUT_I3C_WORD.st !== `CMDW_MSG_SR) begin
+    `FATAL(("Direct RSTACT Defining Byte was not followed by a Sr"));
+  end
+  `WAIT (`DUT_I3C_WORD.st != `CMDW_MSG_SR, 100000);
+  if (`DUT_I3C_WORD.st !== `CMDW_TARGET_ADDR_PP ||
+      `DUT_I3C_WORD.cmdw_body !== {DEVICE_DA1[6:0], 1'b0}) begin
+    `FATAL(("Direct RSTACT targeted the wrong device"));
+  end
+  `WAIT (`DUT_I3C_WORD.st != `CMDW_TARGET_ADDR_PP, 100000);
+  if (`DUT_I3C_WORD.st !== `CMDW_STOP_PP) begin
+    `FATAL(("Direct RSTACT address was not followed by a STOP"));
+  end
   pattern(1'b0, 1'b0, 1);
+
+  // Test #1d, Direct Read RSTACT, Defining Byte then 1 byte read.
+  `INFO(("CCC I3C Test #1d"), ADI_VERBOSITY_LOW);
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_0081);
+  i3c_controller.set_cmd_fifo({I3C_CMD_CCC_DEF, 1'b0, 1'b1, 2'b00, 12'd1, DEVICE_DA1[6:0], 1'b1});
+  i3c_controller.set_cmd_fifo(I3C_CCC_RSTACT_DIRECT);
+  `WAIT (`DUT_I3C_WORD.st == `CMDW_MSG_TX, 100000);
+  if (`DUT_I3C_WORD.cmdw_body !== 8'h81) begin
+    `FATAL(("Direct Read RSTACT Defining Byte was not transmitted"));
+  end
+  `WAIT (`DUT_I3C_WORD.st == `CMDW_TARGET_ADDR_PP, 100000);
+  if (`DUT_I3C_WORD.cmdw_body !== {DEVICE_DA1[6:0], 1'b1}) begin
+    `FATAL(("Direct Read RSTACT targeted the wrong device"));
+  end
+  `WAIT (`DUT_I3C_WORD.st == `CMDW_MSG_RX, 100000);
+  set_auto_ack(0);
+  i3c_dev_sda <= 1'b0;
+  `WAIT (`STOP, 100000);
+  i3c_dev_sda <= 1'bZ;
+  set_auto_ack(1);
+  `WAIT (i3c_irq, 100000);
   i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
+  i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
+  print_cmdr (cmdr_fifo_data);
+  if (cmdr_fifo_data[23:20] !== 0 || cmdr_fifo_data[19:8] !== 1) begin
+    `FATAL(("Direct Read RSTACT receipt FAILED"));
+  end
+
+  // Test #1e, Direct Read RSTACT to an unknown DA, the Defining Byte is
+  // discarded and does not leak into the next transfer (test #2).
+  `INFO(("CCC I3C Test #1e"), ADI_VERBOSITY_LOW);
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_0081);
+  i3c_controller.set_cmd_fifo({I3C_CMD_CCC_DEF, 1'b0, 1'b1, 2'b00, 12'd1, START_DA[6:0], 1'b1});
+  i3c_controller.set_cmd_fifo(I3C_CCC_RSTACT_DIRECT);
+  `WAIT (i3c_irq, 100000);
+  i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
+  i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
+  print_cmdr (cmdr_fifo_data);
+  if (cmdr_fifo_data[23:20] !== 8) begin
+    `FATAL(("Direct Read RSTACT UDA_ERROR assertion FAILED"));
+  end
+  i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
+
+  // Test #1f, Direct Write RSTACT NACKed at the address, the SDO of the next
+  // transfer (test #2), already queued, is kept.
+  `INFO(("CCC I3C Test #1f"), ADI_VERBOSITY_LOW);
+  queue_rstact(DEVICE_DA1, 1'b0);
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000000b); // See DISEC spec. for +info
+  `WAIT (`DUT_I3C_WORD.st == `CMDW_TARGET_ADDR_PP, 100000);
+  do_ack = 1'b0;
+  `WAIT (i3c_irq, 100000);
+  do_ack = 1'b1;
+  i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
+  i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
+  print_cmdr (cmdr_fifo_data);
+  if (cmdr_fifo_data[23:20] !== 6) begin
+    `FATAL(("Direct RSTACT NACK_RESP assertion FAILED"));
+  end
 
   // Test #2, CCC with length 1 write payload
   `INFO(("CCC I3C Test #2"), ADI_VERBOSITY_LOW);
-  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000000b); // See DISEC spec. for +info
   i3c_controller.set_cmd_fifo(I3C_CCC_CMD_DISEC); // CCC, length tx 1
   i3c_controller.set_cmd_fifo(I3C_CCC_DISEC);
+  `WAIT (`DUT_I3C_WORD.st == `CMDW_MSG_TX, 100000);
+  if (`DUT_I3C_WORD.cmdw_body !== 8'h0b) begin
+    `FATAL(("DISEC payload is wrong"));
+  end
   @(posedge i3c_irq);
   i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
   i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
@@ -554,10 +625,14 @@ task check_pattern(input bit hdr_exit, input bit held);
 endtask
 
 // Queue a RSTACT CCC, broadcast if da is 0, with Defining Byte 0x01.
-task queue_rstact(input bit [6:0] da, input bit sr);
-  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_0001);
-  // {Is CCC, Bcast. header, Sr, Length, DA, RNW}
-  i3c_controller.set_cmd_fifo({1'b1, 1'b0, sr, 12'd1, da, 1'b0});
+// For direct, set Def. byte only at the first target, since it is not resent
+// after the Sr.
+task queue_rstact(input bit [6:0] da, input bit sr, input bit def = 1'b1);
+  if (def) begin
+    i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_0001);
+  end
+  // {Def. byte, Pattern, Is CCC, Bcast. header, Sr, Length, DA, RNW}
+  i3c_controller.set_cmd_fifo({def, 1'b0, 1'b1, 1'b0, sr, 12'd0, da, 1'b0});
   i3c_controller.set_cmd_fifo(da ? I3C_CCC_RSTACT_DIRECT : I3C_CCC_RSTACT_BCAST);
 endtask
 
@@ -577,7 +652,7 @@ task pattern(input bit hdr_exit, input bit held, input int rstacts);
     `WAIT (`DUT_I3C_REGMAP.cmdr_fifo_valid == 1'b1, 1000000);
     i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
     print_cmdr (cmdr_fifo_data);
-    if (cmdr_fifo_data[23:20] != 0 || cmdr_fifo_data[19:8] != (i < rstacts)) begin
+    if (cmdr_fifo_data[23:20] !== 0 || cmdr_fifo_data[19:8] !== 0) begin
       `FATAL(("Pattern receipt %0d FAILED", i));
     end
   end
@@ -595,13 +670,13 @@ task pattern_i3c_test();
   // Test #2, TRP after direct RSTACTs to multiple targets, from a released bus.
   `INFO(("Bus Patterns I3C Test #2"), ADI_VERBOSITY_LOW);
   queue_rstact(DEVICE_DA1, 1'b1);
-  queue_rstact(DEVICE_DA2, 1'b0);
+  queue_rstact(DEVICE_DA2, 1'b0, .def(1'b0));
   pattern(1'b0, 1'b0, 2);
 
   // Test #3, same, from the bus held by the last RSTACT with Sr.
   `INFO(("Bus Patterns I3C Test #3"), ADI_VERBOSITY_LOW);
   queue_rstact(DEVICE_DA1, 1'b1);
-  queue_rstact(DEVICE_DA2, 1'b1);
+  queue_rstact(DEVICE_DA2, 1'b1, .def(1'b0));
   pattern(1'b0, 1'b1, 2);
 
   // Test #4, standalone HDR Exit Pattern.

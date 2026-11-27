@@ -150,6 +150,11 @@ module test_program_sync (
 
     #((`TIME_TO_WAIT)*1ns);
 
+    // Add a system reset at the end of the test, to deactivate any pending src_axis
+    // transaction. This is only a workaround for cfg5_hbm, since normally there
+    // should be no pending axis transaction when the tests finish.
+    sys_reset();
+
     env.stop();
 
     stop_clocks();

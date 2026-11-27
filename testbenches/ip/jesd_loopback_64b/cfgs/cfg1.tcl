@@ -11,6 +11,11 @@ set ad_project_params(JESD_F) 3
 set ad_project_params(JESD_S) 2
 set ad_project_params(JESD_K) 256
 set ad_project_params(JESD_NP) 12
+set ad_project_params(JESD_DAC_INPUT_PIPE) 0
+set ad_project_params(JESD_ADC_INPUT_PIPE) 0
+set ad_project_params(JESD_DAC_TPL_PNGEN) 1
+set ad_project_params(JESD_ADC_TPL_PNMON) 1
+set ad_project_params(JESD_ADC_TPL_PIPE) 0
 
 set ad_project_params(LANE_RATE) 24.750
 set ad_project_params(REF_CLK_RATE) 250

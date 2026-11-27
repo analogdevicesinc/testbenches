@@ -58,6 +58,11 @@ set NUM_OF_CONVERTERS $ad_project_params(JESD_M)
 set NUM_OF_LANES $ad_project_params(JESD_L)
 set SAMPLES_PER_FRAME $ad_project_params(JESD_S)
 set SAMPLE_WIDTH $ad_project_params(JESD_NP)
+set JESD_DAC_INPUT_PIPE $ad_project_params(JESD_DAC_INPUT_PIPE)
+set JESD_ADC_INPUT_PIPE $ad_project_params(JESD_ADC_INPUT_PIPE)
+set JESD_DAC_TPL_PNGEN $ad_project_params(JESD_DAC_TPL_PNGEN)
+set JESD_ADC_TPL_PNMON $ad_project_params(JESD_ADC_TPL_PNMON)
+set JESD_ADC_TPL_PIPE $ad_project_params(JESD_ADC_TPL_PIPE)
 
 set DAC_DATA_WIDTH [expr $NUM_OF_LANES * $LL_OUT_BYTES * 8]
 set SAMPLES_PER_CHANNEL [expr $DAC_DATA_WIDTH / $NUM_OF_CONVERTERS / $SAMPLE_WIDTH]
@@ -154,6 +159,7 @@ ad_ip_instance jesd204_phy jesd204_phy [list \
 # TX JESD204 link layer peripheral
 adi_axi_jesd204_tx_create dac_jesd204_link $NUM_OF_LANES $NUM_OF_LINKS $ENCODER_SEL
 ad_ip_parameter dac_jesd204_link/tx CONFIG.TPL_DATA_PATH_WIDTH $LL_OUT_BYTES
+ad_ip_parameter dac_jesd204_link/tx CONFIG.NUM_INPUT_PIPELINE $JESD_DAC_INPUT_PIPE
 
 # TX JESD204 transport layer peripheral
 adi_tpl_jesd204_tx_create dac_jesd204_transport $NUM_OF_LANES \
@@ -163,9 +169,12 @@ adi_tpl_jesd204_tx_create dac_jesd204_transport $NUM_OF_LANES \
                                                 $LL_OUT_BYTES \
                                                 $DMA_SAMPLE_WIDTH
 
+ad_ip_parameter dac_jesd204_transport/dac_tpl_core CONFIG.PNGEN_ENABLE $JESD_DAC_TPL_PNGEN
+
 # RX JESD204 link layer peripheral
 adi_axi_jesd204_rx_create adc_jesd204_link $NUM_OF_LANES $NUM_OF_LINKS $ENCODER_SEL
 ad_ip_parameter adc_jesd204_link/rx CONFIG.TPL_DATA_PATH_WIDTH $LL_OUT_BYTES
+ad_ip_parameter adc_jesd204_link/rx CONFIG.NUM_INPUT_PIPELINE $JESD_ADC_INPUT_PIPE
 
 # RX JESD204 transport layer peripheral
 adi_tpl_jesd204_rx_create adc_jesd204_transport $NUM_OF_LANES \
@@ -174,6 +183,9 @@ adi_tpl_jesd204_rx_create adc_jesd204_transport $NUM_OF_LANES \
                                                 $SAMPLE_WIDTH \
                                                 $LL_OUT_BYTES \
                                                 $DMA_SAMPLE_WIDTH
+
+ad_ip_parameter adc_jesd204_transport/adc_tpl_core CONFIG.PNMON_ENABLE $JESD_ADC_TPL_PNMON
+ad_ip_parameter adc_jesd204_transport/adc_tpl_core CONFIG.NUM_PIPELINE_STAGES $JESD_ADC_TPL_PIPE
 
 # loopback serial lanes to PHY
 

@@ -47,12 +47,14 @@ set adc_offload_mem_type $ad_project_params(ADC_OFFLOAD_MEM_TYPE)
 set adc_offload_size $ad_project_params(ADC_OFFLOAD_SIZE)
 set adc_offload_src_dwidth $ad_project_params(ADC_OFFLOAD_SRC_DWIDTH)
 set adc_offload_dst_dwidth $ad_project_params(ADC_OFFLOAD_DST_DWIDTH)
+set adc_offload_wr_data_registered $ad_project_params(ADC_OFFLOAD_WR_DATA_REGISTERED)
 
 set dac_path_type $ad_project_params(DAC_PATH_TYPE)
 set dac_offload_mem_type $ad_project_params(DAC_OFFLOAD_MEM_TYPE)
 set dac_offload_size $ad_project_params(DAC_OFFLOAD_SIZE)
 set dac_offload_src_dwidth $ad_project_params(DAC_OFFLOAD_SRC_DWIDTH)
 set dac_offload_dst_dwidth $ad_project_params(DAC_OFFLOAD_DST_DWIDTH)
+set dac_offload_wr_data_registered $ad_project_params(DAC_OFFLOAD_WR_DATA_REGISTERED)
 
 set plddr_offload_data_width $ad_project_params(PLDDR_OFFLOAD_DATA_WIDTH)
 
@@ -99,6 +101,8 @@ ad_data_offload_create RX_DUT \
                         $adc_offload_dst_dwidth \
                         $plddr_offload_data_width
 
+ad_ip_parameter RX_DUT/storage_unit CONFIG.WR_DATA_REGISTERED $adc_offload_wr_data_registered
+
 ad_data_offload_create TX_DUT \
                         1 \
                         $dac_offload_mem_type \
@@ -106,6 +110,8 @@ ad_data_offload_create TX_DUT \
                         $dac_offload_src_dwidth \
                         $dac_offload_dst_dwidth \
                         $plddr_offload_data_width
+
+ad_ip_parameter TX_DUT/storage_unit CONFIG.WR_DATA_REGISTERED $dac_offload_wr_data_registered
 
 set RX_DMAC_BA 0x50040000
 ad_cpu_interconnect $RX_DMAC_BA i_rx_dmac

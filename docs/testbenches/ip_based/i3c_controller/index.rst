@@ -105,6 +105,9 @@ I3C Controller testing
   - Dynamic Address Assignment (DAA).
   - Common Command Codes (CCC).
   - Private I3C transfer.
+  - Multiple back-to-back private I3C transfers, checking that each one gets
+    its CMDR receipt and that the SDO byte stream is not corrupted between
+    messages.
   - Private I2C transfer (backwards compatibility).
   - Offload operation (SDI data is streamed to the DMA).
   - In-band interrupt (IBI)

@@ -48,6 +48,7 @@ import test_harness_env_pkg::*;
 import adi_axi_agent_pkg::*;
 import ad9910_api_pkg::*;
 import io_vip_if_base_pkg::*;
+import watchdog_pkg::*;
 
 import `PKGIFY(test_harness, mng_axi_vip)::*;
 import `PKGIFY(test_harness, ddr_axi_vip)::*;
@@ -79,9 +80,6 @@ program test_program_drg;
   localparam RAMP_CFG_FREE_RUN  = 2'd0;
   localparam RAMP_CFG_BURST_STOP = 2'd1;
   localparam RAMP_CFG_PERIOD_STOP = 2'd2;
-
-  // sync_clk is 250 MHz (4 ns period)
-  localparam int CYCLES_PER_US = 250;
 
   // Clock-domain crossing, in cycles of the clocks involved. Control registers
   // reach sync_clk through i_xfer_cntrl_sd, an up_xfer_cntrl, and IRQ status
@@ -363,7 +361,8 @@ program test_program_drg;
   // Records, for n_periods consecutive drctl duty cycles, the high time and the
   // rising-edge-to-rising-edge period, both in sync_clk cycles. The first rising
   // edge only starts the stopwatch, so any partial period in progress when the
-  // task is called is discarded.
+  // task is called is discarded. A watchdog ends the run fatally if the periods
+  // have not all been seen within timeout_us.
   task automatic measure_drctl_waveform(
     input  int unsigned n_periods,
     input  int unsigned timeout_us,
@@ -376,7 +375,7 @@ program test_program_drg;
     int unsigned cyc_since_rise;
     int unsigned cyc_high;
     int unsigned got;
-    int unsigned timeout_cycles;
+    watchdog     measure_wd;
 
     high_cycles    = new[n_periods];
     period_cycles  = new[n_periods];
@@ -384,12 +383,14 @@ program test_program_drg;
     started        = 0;
     cyc_since_rise = 0;
     cyc_high       = 0;
-    timeout_cycles = timeout_us * CYCLES_PER_US;
     prev           = get_drctl();
 
-    while (got < n_periods && timeout_cycles > 0) begin
+    measure_wd = new("measure_drctl_waveform watchdog", timeout_us * 1000,
+                     $sformatf("fewer than %0d drctl periods after %0d us",
+                               n_periods, timeout_us));
+    measure_wd.start();
+    while (got < n_periods) begin
       @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-      timeout_cycles--;
 
       is_rise = get_drctl() && !prev;
       if (is_rise) begin
@@ -412,10 +413,7 @@ program test_program_drg;
 
       prev = get_drctl();
     end
-
-    if (got < n_periods) begin
-      `ERROR(("measure_drctl_waveform: timeout - got %0d of %0d periods", got, n_periods));
-    end
+    measure_wd.stop();
   endtask
 
   // Count sync_clk cycles until drctl reaches the requested level.
@@ -786,26 +784,29 @@ program test_program_drg;
   // Records the sync_clk cycle offsets of trig_out rising edges relative to the
   // first edge seen. Both the interval-start and interval-stop sources OR into
   // the same output pin, so consecutive edges within one monitor window are the
-  // start pulse followed by the stop pulse.
+  // start pulse followed by the stop pulse. A watchdog ends the run fatally if
+  // the pulses have not all been seen within timeout_us.
   task automatic measure_trig_pulses(
     input  int unsigned n_pulses,
     input  int unsigned timeout_us,
-    output int unsigned offsets[],
-    output int unsigned got
+    output int unsigned offsets[]
   );
     bit          prev;
     int unsigned cyc;
-    int unsigned timeout_cycles;
+    int unsigned got;
+    watchdog     measure_wd;
 
-    offsets        = new[n_pulses];
-    got            = 0;
-    cyc            = 0;
-    timeout_cycles = timeout_us * CYCLES_PER_US;
-    prev           = get_trig_out();
+    offsets = new[n_pulses];
+    got     = 0;
+    cyc     = 0;
+    prev    = get_trig_out();
 
-    while (got < n_pulses && timeout_cycles > 0) begin
+    measure_wd = new("measure_trig_pulses watchdog", timeout_us * 1000,
+                     $sformatf("fewer than %0d trig_out pulses after %0d us",
+                               n_pulses, timeout_us));
+    measure_wd.start();
+    while (got < n_pulses) begin
       @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-      timeout_cycles--;
       cyc++;
       if (get_trig_out() && !prev) begin
         offsets[got] = cyc;
@@ -813,6 +814,7 @@ program test_program_drg;
       end
       prev = get_trig_out();
     end
+    measure_wd.stop();
   endtask
 
   // Count trig_out rising edges over a fixed observation window.
@@ -1389,7 +1391,6 @@ program test_program_drg;
   // START_MATCH - STOP_MATCH, independent of the fixed 3 sync_clk-cycle output latency.
   task automatic trig_out_timing_test();
     int unsigned offs[];
-    int unsigned got;
     int unsigned spacing;
     automatic int start_match[3] = '{900, 800, 500};
     automatic int stop_match[3]  = '{800, 400, 100};
@@ -1414,20 +1415,15 @@ program test_program_drg;
       // A start event (re-)arms the counter; restarting the PWM produces one.
       program_pwm(2000, 1000);
 
-      measure_trig_pulses(2, 60, offs, got);
-      if (got < 2) begin
-        `ERROR(("  start=%0d stop=%0d: saw %0d trig_out pulses, expected 2",
-                start_match[k], stop_match[k], got));
+      measure_trig_pulses(2, 60, offs);
+      spacing = offs[1] - offs[0];
+      if (spacing == (start_match[k] - stop_match[k])) begin
+        `INFO(("  start=%0d stop=%0d -> spacing %0d - PASSED",
+               start_match[k], stop_match[k], spacing), ADI_VERBOSITY_LOW);
       end else begin
-        spacing = offs[1] - offs[0];
-        if (spacing == (start_match[k] - stop_match[k])) begin
-          `INFO(("  start=%0d stop=%0d -> spacing %0d - PASSED",
-                 start_match[k], stop_match[k], spacing), ADI_VERBOSITY_LOW);
-        end else begin
-          `ERROR(("  start=%0d stop=%0d -> spacing %0d, expected %0d",
-                  start_match[k], stop_match[k], spacing,
-                  start_match[k] - stop_match[k]));
-        end
+        `ERROR(("  start=%0d stop=%0d -> spacing %0d, expected %0d",
+                start_match[k], stop_match[k], spacing,
+                start_match[k] - stop_match[k]));
       end
       stop_pwm();
     end

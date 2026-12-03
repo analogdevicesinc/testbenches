@@ -229,22 +229,25 @@ program test_program_par_if;
     db_o_monitor_enabled = 0;
   endtask
 
-  // Poll the capture queue until it holds `target` samples or the timeout
-  // (microseconds) elapses. Replaces the old wait-on-debug-counter polling.
+  // Poll the capture queue until it holds `target` samples. A watchdog bounds
+  // the wait: if the samples have not all arrived within `timeout_us`, it
+  // ends the run fatally - a stalled transfer leaves residue in the FIFO that
+  // would corrupt every later TC anyway. Replaces the old wait-on-debug-counter
+  // polling.
   //
   // Polls on pd_clk (4 ns) rather than in 1 us steps: the coarse poll overshot
   // the true completion by up to 1 us on every call, which both padded the run
   // and quantized TC6's transfer-time measurement.
   task automatic wait_captures(input int unsigned target, input int unsigned timeout_us);
-    time deadline;
-    deadline = $time + (timeout_us * 1000);
-    while ((captured.size() < target) && ($time < deadline)) begin
+    watchdog capture_wd;
+    capture_wd = new("wait_captures watchdog", timeout_us * 1000,
+                     $sformatf("fewer than %0d samples after %0d us",
+                               target, timeout_us));
+    capture_wd.start();
+    while (captured.size() < target) begin
       @(posedge `TH.`PD_CLK_VIP.clk_out);
     end
-    if (captured.size() < target) begin
-      `ERROR(("  wait_captures: got %0d of %0d samples after %0d us",
-              captured.size(), target, timeout_us));
-    end
+    capture_wd.stop();
   endtask
 
   // Number of consecutive idle pd_clk cycles that mean "the output has stopped".

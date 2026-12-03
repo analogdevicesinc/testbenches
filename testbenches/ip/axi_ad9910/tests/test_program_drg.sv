@@ -1887,16 +1887,16 @@ program test_program_drg;
     `LINK(mng, base_env, mng)
     `LINK(ddr, base_env, ddr)
 
+    ad9910 = new(
+      .name("AD9910 API"),
+      .bus(base_env.mng.master_sequencer),
+      .base_address(`AXI_AD9910_BA));
+
     base_env.start();
     `TH.`SYNC_CLK_VIP.inst.IF.start_clock();
     `TH.`PD_CLK_VIP.inst.IF.start_clock();
     base_env.sys_reset();
     measure_cdc_xfer_jitter();
-
-    ad9910 = new(
-      .name("AD9910 API"),
-      .bus(base_env.mng.master_sequencer),
-      .base_address(`AXI_AD9910_BA));
 
     // The default 1 ms watchdog is tight for this suite: the interval-monitor
     // tests observe multi-thousand sync_clk-cycle windows. Extended via the watchdog's

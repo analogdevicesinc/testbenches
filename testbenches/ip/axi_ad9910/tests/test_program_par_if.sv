@@ -881,23 +881,24 @@ program test_program_par_if;
     `LINK(mng, base_env, mng)
     `LINK(ddr, base_env, ddr)
 
-    base_env.start();
-    `TH.`SYNC_CLK_VIP.inst.IF.start_clock();
-    `TH.`PD_CLK_VIP.inst.IF.start_clock();
-    base_env.sys_reset();
-
     // DMA driver over the manager sequencer.
     tx_dma = new(
       .name("TX_DMA"),
       .bus(base_env.mng.master_sequencer),
       .base_address(`TX_DMA_BA));
-    tx_dma.probe();
-    tx_dma.enable_dma();
 
     ad9910 = new(
       .name("AD9910 API"),
       .bus(base_env.mng.master_sequencer),
       .base_address(`AXI_AD9910_BA));
+
+    base_env.start();
+    `TH.`SYNC_CLK_VIP.inst.IF.start_clock();
+    `TH.`PD_CLK_VIP.inst.IF.start_clock();
+    base_env.sys_reset();
+
+    tx_dma.probe();
+    tx_dma.enable_dma();
 
     // TC10 waits for the clock monitor's first full-window count, so the suite
     // runs ~1.3 ms; widen the default 1 ms watchdog.

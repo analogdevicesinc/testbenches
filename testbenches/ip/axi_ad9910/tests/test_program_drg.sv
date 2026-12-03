@@ -47,6 +47,7 @@ import logger_pkg::*;
 import test_harness_env_pkg::*;
 import adi_axi_agent_pkg::*;
 import ad9910_api_pkg::*;
+import io_vip_if_base_pkg::*;
 
 import `PKGIFY(test_harness, mng_axi_vip)::*;
 import `PKGIFY(test_harness, ddr_axi_vip)::*;
@@ -154,49 +155,71 @@ program test_program_drg;
   // --------------------------
   // Device-side pins, through the IO VIPs
   // --------------------------
-  // The DUT's pins connect only to IO VIPs in the block design. The SLAVE VIPs
-  // sample through a clocking block, so after a sync_clk edge get_io() returns
-  // the value from just before that edge. The MASTER VIPs drive on a sync_clk or
-  // pd_clk edge.
+  // The DUT's pins connect only to IO VIPs in the block design. Each VIP's
+  // interface handle is resolved once, in connect_io_vips(), so the
+  // hierarchical paths appear in one place only and every io_vip_if_base
+  // method is available on every pin through its handle.
+  //
+  // The SLAVE VIPs sample through a clocking block, so after a sync_clk edge
+  // get_io() returns the value from just before that edge. The MASTER VIPs
+  // drive on a sync_clk or pd_clk edge.
+  io_vip_if_base drctl_vif;
+  io_vip_if_base drhold_vif;
+  io_vip_if_base profile_vif;
+  io_vip_if_base trig_out_vif;
+  io_vip_if_base ad9910_irq_vif;
+  io_vip_if_base drover_vif;
+  io_vip_if_base ram_swp_ovr_vif;
+  io_vip_if_base ext_sync_vif;
+
+  function automatic void connect_io_vips();
+    drctl_vif       = `TH.`DRCTL_VIP.inst.inst.IF.vif;
+    drhold_vif      = `TH.`DRHOLD_VIP.inst.inst.IF.vif;
+    profile_vif     = `TH.`PROFILE_VIP.inst.inst.IF.vif;
+    trig_out_vif    = `TH.`TRIG_OUT_VIP.inst.inst.IF.vif;
+    ad9910_irq_vif  = `TH.`AD9910_IRQ_VIP.inst.inst.IF.vif;
+    drover_vif      = `TH.`DROVER_VIP.inst.inst.IF.vif;
+    ram_swp_ovr_vif = `TH.`RAM_SWP_OVR_VIP.inst.inst.IF.vif;
+    ext_sync_vif    = `TH.`EXT_SYNC_VIP.inst.inst.IF.vif;
+  endfunction
+
+  // get_io() returns 1024 bits, zero-extended; these getters take the pin's
+  // own width. They slice through a local rather than size-casting the call,
+  // e.g. 1'(drctl_vif.get_io()): xsim 2025.1 miscompiles that cast, crashing
+  // xelab at one site and returning wrong values at others.
   function automatic logic get_drctl();
-    logic [1023:0] v = `TH.`DRCTL_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = drctl_vif.get_io();
     return v[0];
   endfunction
 
   function automatic logic get_drhold();
-    logic [1023:0] v = `TH.`DRHOLD_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = drhold_vif.get_io();
     return v[0];
   endfunction
 
   function automatic logic [2:0] get_profile();
-    logic [1023:0] v = `TH.`PROFILE_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = profile_vif.get_io();
     return v[2:0];
   endfunction
 
   function automatic logic get_trig_out();
-    logic [1023:0] v = `TH.`TRIG_OUT_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = trig_out_vif.get_io();
     return v[0];
   endfunction
 
   function automatic logic get_ad9910_irq();
-    logic [1023:0] v = `TH.`AD9910_IRQ_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = ad9910_irq_vif.get_io();
     return v[0];
   endfunction
 
-  // The ramp model reads back the drover level it drives.
+  // The ramp model reads back the drover level it drives. drover is a MASTER
+  // VIP, so get_io() is not available on it; this wrapper keeps the copy in
+  // step with the pin.
   logic drover_level = 1'b0;
 
   function automatic void set_drover(input logic v);
     drover_level = v;
-    `TH.`DROVER_VIP.inst.inst.IF.vif.set_io(v);
-  endfunction
-
-  function automatic void set_ram_swp_ovr(input logic v);
-    `TH.`RAM_SWP_OVR_VIP.inst.inst.IF.vif.set_io(v);
-  endfunction
-
-  function automatic void set_ext_sync(input logic v);
-    `TH.`EXT_SYNC_VIP.inst.inst.IF.vif.set_io(v);
+    drover_vif.set_io(v);
   endfunction
 
 
@@ -245,7 +268,8 @@ program test_program_drg;
   // change on the first sync_clk cycle after re-enabling.
   bit                   drg_drctl_prev = 0;
 
-  initial begin : drg_model
+  // Forked from the main block once connect_io_vips() has run.
+  task automatic drg_model();
     logic drctl;
     drg_counter = DRG_LOWER_LIMIT;
     set_drover(1'b1);                // parked at the lower limit
@@ -306,7 +330,7 @@ program test_program_drg;
         drg_drctl_prev = drctl;
       end
     end
-  end : drg_model
+  endtask
 
   // check_completion is only meaningful with DRG_DWELL - see the checker in the
   // model loop.
@@ -1530,9 +1554,9 @@ program test_program_drg;
     wait_irq_clear_xfer();
 
     // ram_swp_ovr is a plain input, the simplest source to drive.
-    set_ram_swp_ovr(1'b1);
+    ram_swp_ovr_vif.set_io(1'b1);
     repeat (50) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-    set_ram_swp_ovr(1'b0);
+    ram_swp_ovr_vif.set_io(1'b0);
     wait_sync_to_up_status();
 
     if (get_ad9910_irq() === 1'b0) begin
@@ -1697,8 +1721,13 @@ program test_program_drg;
     `INFO(("Randomization state: %s", current_process_random_state),
           ADI_VERBOSITY_NONE);
 
-    set_ext_sync(1'b0);
-    set_ram_swp_ovr(1'b0);
+    connect_io_vips();
+    fork
+      drg_model();
+    join_none
+
+    ext_sync_vif.set_io(1'b0);
+    ram_swp_ovr_vif.set_io(1'b0);
 
     base_env = new(
       .name("Base Environment"),

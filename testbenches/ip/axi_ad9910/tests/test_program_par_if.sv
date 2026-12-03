@@ -60,6 +60,7 @@ import test_harness_env_pkg::*;
 import watchdog_pkg::*;
 import ad9910_api_pkg::*;
 import dmac_api_pkg::*;
+import io_vip_if_base_pkg::*;
 
 import `PKGIFY(test_harness, mng_axi_vip)::*;
 import `PKGIFY(test_harness, ddr_axi_vip)::*;
@@ -132,35 +133,48 @@ program test_program_par_if;
   // --------------------------
   // Device-side pins, through the IO VIPs
   // --------------------------
-  // The DUT's pins connect only to IO VIPs in the block design. The SLAVE VIPs
-  // sample through a clocking block, so after a pd_clk edge get_io() returns
-  // the value from just before that edge. The MASTER VIPs drive on a pd_clk or
-  // sync_clk edge.
+  // The DUT's pins connect only to IO VIPs in the block design. Each VIP's
+  // interface handle is resolved once, in connect_io_vips(), so the
+  // hierarchical paths appear in one place only and every io_vip_if_base
+  // method is available on every pin through its handle.
+  //
+  // The SLAVE VIPs sample through a clocking block, so after a pd_clk edge
+  // get_io() returns the value from just before that edge. The MASTER VIPs
+  // drive on a pd_clk or sync_clk edge.
+  io_vip_if_base db_o_vif;
+  io_vip_if_base tx_enable_vif;
+  io_vip_if_base f_o_vif;
+  io_vip_if_base ext_sync_vif;
+  io_vip_if_base drover_vif;
+  io_vip_if_base ram_swp_ovr_vif;
+
+  function automatic void connect_io_vips();
+    db_o_vif        = `TH.`DB_O_VIP.inst.inst.IF.vif;
+    tx_enable_vif   = `TH.`TX_ENABLE_VIP.inst.inst.IF.vif;
+    f_o_vif         = `TH.`F_O_VIP.inst.inst.IF.vif;
+    ext_sync_vif    = `TH.`EXT_SYNC_VIP.inst.inst.IF.vif;
+    drover_vif      = `TH.`DROVER_VIP.inst.inst.IF.vif;
+    ram_swp_ovr_vif = `TH.`RAM_SWP_OVR_VIP.inst.inst.IF.vif;
+  endfunction
+
+  // get_io() returns 1024 bits, zero-extended; these getters take the pin's
+  // own width. They slice through a local rather than size-casting the call,
+  // e.g. 16'(db_o_vif.get_io()): xsim 2025.1 miscompiles that cast (seen in
+  // the DRG test, where it crashes xelab at one site and returns wrong values
+  // at others).
   function automatic logic [15:0] get_db_o();
-    logic [1023:0] v = `TH.`DB_O_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = db_o_vif.get_io();
     return v[15:0];
   endfunction
 
   function automatic logic get_tx_enable();
-    logic [1023:0] v = `TH.`TX_ENABLE_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = tx_enable_vif.get_io();
     return v[0];
   endfunction
 
   function automatic logic [1:0] get_f_o();
-    logic [1023:0] v = `TH.`F_O_VIP.inst.inst.IF.vif.get_io();
+    logic [1023:0] v = f_o_vif.get_io();
     return v[1:0];
-  endfunction
-
-  function automatic void set_ext_sync(input logic v);
-    `TH.`EXT_SYNC_VIP.inst.inst.IF.vif.set_io(v);
-  endfunction
-
-  function automatic void set_drover(input logic v);
-    `TH.`DROVER_VIP.inst.inst.IF.vif.set_io(v);
-  endfunction
-
-  function automatic void set_ram_swp_ovr(input logic v);
-    `TH.`RAM_SWP_OVR_VIP.inst.inst.IF.vif.set_io(v);
   endfunction
 
 
@@ -196,14 +210,15 @@ program test_program_par_if;
   logic [15:0] captured [$];
   bit          db_o_monitor_enabled = 0;
 
-  initial begin : db_o_monitor
+  // Forked from the main block once connect_io_vips() has run.
+  task automatic db_o_monitor();
     forever begin
       @(posedge `TH.`PD_CLK_VIP.clk_out);
       if (db_o_monitor_enabled && get_tx_enable()) begin
         captured.push_back(get_db_o());
       end
     end
-  end : db_o_monitor
+  endtask
 
   task enable_db_o_monitor();
     captured.delete();
@@ -646,9 +661,9 @@ program test_program_par_if;
       wait_up_to_pd_xfer();
       ad9910.set_ext_trig_cfg(.ext_sync_disarm(1'b0), .ext_sync_arm(1'b1));
       wait_up_to_pd_xfer();
-      set_ext_sync(1'b1); // sync_in rising -> fire
+      ext_sync_vif.set_io(1'b1); // sync_in rising -> fire
       repeat (EXT_SYNC_PULSE_PD_CLK) @(posedge `TH.`PD_CLK_VIP.clk_out);
-      set_ext_sync(1'b0);
+      ext_sync_vif.set_io(1'b0);
       // Wait for THIS trigger's word instead of a blind settle. Stronger as well
       // as shorter: it asserts every individual trigger produces exactly one
       // word, where the old fixed wait only checked the total at the end.
@@ -724,10 +739,15 @@ program test_program_par_if;
     `INFO(("Randomization state: %s", current_process_random_state),
           ADI_VERBOSITY_NONE);
 
+    connect_io_vips();
+    fork
+      db_o_monitor();
+    join_none
+
     // Unused DRG-side outputs held quiet.
-    set_ext_sync(1'b0);
-    set_drover(1'b0);
-    set_ram_swp_ovr(1'b0);
+    ext_sync_vif.set_io(1'b0);
+    drover_vif.set_io(1'b0);
+    ram_swp_ovr_vif.set_io(1'b0);
 
     base_env = new(
       .name("Base Environment"),

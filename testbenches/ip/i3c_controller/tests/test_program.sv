@@ -825,6 +825,11 @@ task priv_i3c_test();
   `INFO(("Private Transfer I3C Ended"), ADI_VERBOSITY_LOW);
 endtask
 
+// Bytes expected at the SDO stream of priv_i3c_multi_test.
+localparam SDO_EXPECTED_LEN = 8;
+localparam byte SDO_EXPECTED[SDO_EXPECTED_LEN] = '{8'h01, 8'h02, 8'h03, 8'h04,
+                                                    8'h11, 8'h12, 8'h13, 8'h14};
+
 // Record every byte the host interface hands to the core (SDO stream).
 byte sdo_bytes[$];
 initial begin
@@ -840,8 +845,6 @@ end
 // Regression for u32_ready not dropping during stop in i3c_controller_unpack:
 // the first word of message B used to be lost.
 task priv_i3c_multi_test();
-  byte expected[$] = '{8'h01, 8'h02, 8'h03, 8'h04, 8'h11, 8'h12, 8'h13, 8'h14};
-
   `INFO(("Private Multiple Transfer I3C Started"), ADI_VERBOSITY_LOW);
 
   sdo_bytes.delete();
@@ -899,8 +902,13 @@ task priv_i3c_multi_test();
   end
 
   // The bytes handed to the core must be the ones written, LSB first.
-  if (sdo_bytes != expected) begin
-    `FATAL(("MULTI: SDO bytes mismatch, got %p", sdo_bytes));
+  if (sdo_bytes.size() !== SDO_EXPECTED_LEN) begin
+    `FATAL(("MULTI: SDO bytes count mismatch, got %p", sdo_bytes));
+  end
+  foreach (SDO_EXPECTED[i]) begin
+    if (sdo_bytes[i] !== SDO_EXPECTED[i]) begin
+      `FATAL(("MULTI: SDO bytes mismatch, got %p", sdo_bytes));
+    end
   end
 
   // Mask CMDR interrupt

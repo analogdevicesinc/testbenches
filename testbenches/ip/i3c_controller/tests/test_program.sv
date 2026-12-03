@@ -890,10 +890,10 @@ task priv_i3c_multi_test();
   repeat (2) begin
     i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
     print_cmdr (cmdr_fifo_data);
-    if (cmdr_fifo_data[19:8] != 12'd4) begin
+    if (cmdr_fifo_data[19:8] !== 12'd4) begin
       `FATAL(("MULTI: CMDR length FAILED"));
     end
-    if (cmdr_fifo_data[23:20] != 0) begin
+    if (cmdr_fifo_data[23:20] !== 0) begin
       `FATAL(("MULTI: CMDR NO_ERROR FAILED"));
     end
   end
@@ -1231,10 +1231,9 @@ task ibi_i3c_test();
     i3c_controller.set_cmd_fifo(I3C_PATTERN_TRP);
     begin
       wait (`DUT_I3C_FRAMING.ibi_requested_auto == 1'b1);
-      // TODO: cmdp_trp no longer exists after the v1 restructure, restore the check.
-      // if (!`DUT_I3C_FRAMING.cmdp_valid || !`DUT_I3C_FRAMING.cmdp_trp) begin
-      //   `FATAL(("TRP was not pending when the IBI was served"));
-      // end
+      if (!`DUT_I3C_FRAMING.cmdp_valid || !`DUT_I3C_FRAMING.cmdp_trp) begin
+        `FATAL(("TRP was not pending when the IBI was served"));
+      end
     end
   join
   check_pattern(1'b0, 1'b0);
@@ -1528,7 +1527,5 @@ task offload_i3c_test();
 
   `INFO(("Offload I3C Test Done"), ADI_VERBOSITY_LOW);
 endtask
-
-
 
 endprogram

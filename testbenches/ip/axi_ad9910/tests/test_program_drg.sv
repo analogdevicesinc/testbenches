@@ -104,9 +104,27 @@ program test_program_drg;
   // ad_rst releases its reset 5 destination-clock edges after rst_async falls
   // (common/ad_rst.v).
   localparam int unsigned RST_SYNC_CYCLES = 5;
-  // up_clock_mon measures over a free-running 16-bit up_clk window. Two windows
-  // after the reset release, a full-window count has certainly been captured.
-  localparam int unsigned CLK_MON_WINDOW_UP_CLK = 65536;
+  // up_clock_mon counts d_clk edges over a free-running 16-bit up_clk window,
+  // so a clock at f reads 65536 * f / f_up. sync_clk_vip and pd_clk_vip both
+  // run at 250 MHz (system_bd.tcl) and up_clk at 100 MHz (sys_clk_vip,
+  // test_harness_system_bd.tcl), giving 163840.
+  //
+  // The first count captured after the core reset release is partial: while
+  // the core reset holds the d_clk side, the window counter free-runs, so the
+  // first window is cut short wherever that counter next wraps. Only the
+  // second capture covers a full window. Captures are one window plus the
+  // run/capture handshake apart (measured: 65540 up_clk), so a full-window
+  // count is certain two such periods after the release. The handshake
+  // allowance of 16 up_clk covers the synchronisers in both directions.
+  localparam int unsigned CLK_MON_WINDOW_UP_CLK    = 65536;
+  localparam int unsigned CLK_MON_HANDSHAKE_UP_CLK = 16;
+  localparam int unsigned UP_CLK_MHZ            = 100;
+  localparam int unsigned DDS_CLK_MHZ           = 250;
+  localparam int unsigned CLK_MON_EXPECTED      = CLK_MON_WINDOW_UP_CLK * DDS_CLK_MHZ / UP_CLK_MHZ;
+  // The window is a whole number of 250 MHz cycles, so the count is exact in
+  // simulation (measured: 163840). The +/-1 allows for the start and stop
+  // synchronisers landing on adjacent d_clk edges if the clock phases move.
+  localparam int unsigned CLK_MON_TOLERANCE     = 1;
 
   // How far one up_xfer_cntrl window can shift an interval timed from an AXI
   // write, in sync_clk cycles - 160 at 100 MHz up_clk against 250 MHz sync_clk.
@@ -856,14 +874,17 @@ program test_program_drg;
   endtask
 
   // ----------------------------------------
-  // TC2: Reset release and clock monitor
+  // TC2: Reset release
   // ----------------------------------------
   task automatic reset_release_test();
     current_test = 2;
-    `INFO(("TC2: Reset release and clock monitor"), ADI_VERBOSITY_LOW);
+    `INFO(("TC2: Reset release"), ADI_VERBOSITY_LOW);
 
     ad9910.set_reset_ctrl(32'h0);
     wait_core_reset_release();
+    // Start counting up_clk for TC16: the clock monitors only hold a
+    // full-window count about 1.3 ms after this release, longer than most of
+    // this suite, so they are checked last.
     fork
       forever begin
         wait_up_clk(1);
@@ -871,18 +892,7 @@ program test_program_drg;
       end
     join_none
 
-    // The clock monitors need a full measurement window before they report
-    // anything: up_clock_mon gates on a free-running 16-bit up_clk counter, so
-    // the first capture lands 65536 up_clk cycles (~655 us at 100 MHz) after
-    // reset. That is longer than most of this suite, so the counts are only
-    // logged here and checked at the end in TC16.
-    begin
-      logic [31:0] cnt_a;
-      ad9910.get_sync_clk_cnt(cnt_a);
-      `INFO(("  SYNC_CLK_CNT this early: 0x%08x (window not yet elapsed)", cnt_a),
-            ADI_VERBOSITY_LOW);
-      `INFO(("  Reset released - PASSED"), ADI_VERBOSITY_LOW);
-    end
+    `INFO(("  Reset released - PASSED"), ADI_VERBOSITY_LOW);
   endtask
 
   // ----------------------------------------
@@ -1681,30 +1691,49 @@ program test_program_drg;
   // ----------------------------------------
   // TC16: Clock monitors
   // ----------------------------------------
-  // Deliberately last. up_clock_mon captures a count once per free-running
-  // 16-bit up_clk window (65536 cycles, ~655 us at 100 MHz), so this is the
-  // earliest point in the suite where a reading is available.
+  // Deliberately last. up_clock_mon captures a count once per 16-bit up_clk
+  // window (65536 cycles, ~655 us at 100 MHz) and the first capture after the
+  // reset release is partial, so a full-window count is only available about
+  // 1.3 ms into the suite.
+  //
+  // MEASURE_CLKS_EN only generates the clock monitors, so nothing but this TC
+  // depends on it: if the BD was built without it, that is an error here and
+  // the wait is skipped, since the count registers are then tied to 0.
   task automatic clock_monitor_test();
+    logic        measure_clks_en;
     logic [31:0] sync_cnt;
     logic [31:0] pd_cnt;
 
     current_test = 16;
     `INFO(("TC16: Clock monitors"), ADI_VERBOSITY_LOW);
 
-    wait (up_clk_since_reset >= 2 * CLK_MON_WINDOW_UP_CLK);
+    // The regmap records the IP default (0); this BD sets MEASURE_CLKS_EN=1, so
+    // the expectation belongs here rather than in the reset value.
+    ad9910.get_config(measure_clks_en);
+    if (!measure_clks_en) begin
+      `ERROR(("  CONFIG.MEASURE_CLKS_EN = 0, expected 1: the clock monitors are not generated"));
+      return;
+    end
+
+    wait (up_clk_since_reset >= 2 * (CLK_MON_WINDOW_UP_CLK + CLK_MON_HANDSHAKE_UP_CLK));
 
     ad9910.get_sync_clk_cnt(sync_cnt);
     ad9910.get_pd_clk_count(pd_cnt);
-    `INFO(("  SYNC_CLK_CNT=%0d  PD_CLK_COUNT=%0d (both clocks are 250 MHz)",
-           sync_cnt, pd_cnt), ADI_VERBOSITY_LOW);
-
-    if (sync_cnt != 32'd0 && pd_cnt != 32'd0) begin
-      `INFO(("  Both clock monitors report a live clock - PASSED"), ADI_VERBOSITY_LOW);
-    end else begin
-      `ERROR(("  Clock monitor read zero: SYNC_CLK_CNT=%0d PD_CLK_COUNT=%0d",
-              sync_cnt, pd_cnt));
-    end
+    check_clk_count("SYNC_CLK_CNT", sync_cnt);
+    check_clk_count("PD_CLK_COUNT", pd_cnt);
   endtask
+
+  function automatic void check_clk_count(input string reg_name, input logic [31:0] count);
+    if ((count >= CLK_MON_EXPECTED - CLK_MON_TOLERANCE) &&
+        (count <= CLK_MON_EXPECTED + CLK_MON_TOLERANCE)) begin
+      `INFO(("  %s=%0d (%0d MHz) - PASSED", reg_name, count, DDS_CLK_MHZ),
+            ADI_VERBOSITY_LOW);
+    end else begin
+      `ERROR(("  %s=%0d, expected %0d +/- %0d (%0d MHz against %0d MHz up_clk)",
+              reg_name, count, CLK_MON_EXPECTED, CLK_MON_TOLERANCE,
+              DDS_CLK_MHZ, UP_CLK_MHZ));
+    end
+  endfunction
 
   // --------------------------
   // Main test sequence

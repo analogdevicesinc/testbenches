@@ -97,6 +97,28 @@ program test_program_par_if;
   // edges guarantees at least one of them sees it high.
   localparam int unsigned EXT_SYNC_PULSE_PD_CLK = 2;
 
+  // up_clock_mon counts d_clk edges over a free-running 16-bit up_clk window,
+  // so a clock at f reads 65536 * f / f_up. pd_clk_vip runs at 250 MHz
+  // (system_bd.tcl) and up_clk at 100 MHz (sys_clk_vip,
+  // test_harness_system_bd.tcl), giving 163840.
+  //
+  // The first count captured after the core reset release is partial: while
+  // the core reset holds the d_clk side, the window counter free-runs, so the
+  // first window is cut short wherever that counter next wraps. Only the
+  // second capture covers a full window. Captures are one window plus the
+  // run/capture handshake apart (measured: 65540 up_clk), so a full-window
+  // count is certain two such periods after the release. The handshake
+  // allowance of 16 up_clk covers the synchronisers in both directions.
+  localparam int unsigned CLK_MON_WINDOW_UP_CLK    = 65536;
+  localparam int unsigned CLK_MON_HANDSHAKE_UP_CLK = 16;
+  localparam int unsigned UP_CLK_MHZ               = 100;
+  localparam int unsigned PD_CLK_MHZ               = 250;
+  localparam int unsigned CLK_MON_EXPECTED         = CLK_MON_WINDOW_UP_CLK * PD_CLK_MHZ / UP_CLK_MHZ;
+  // The window is a whole number of 250 MHz cycles, so the count is exact in
+  // simulation (measured: 163840). The +/-1 allows for the start and stop
+  // synchronisers landing on adjacent d_clk edges if the clock phases move.
+  localparam int unsigned CLK_MON_TOLERANCE        = 1;
+
   // wait_tx_idle's watchdog timer. Draining a full 16-entry FIFO at the slowest
   // rate used here (200, i.e. a 201-cycle period) takes 16*201 pd_clk = 12.9 us
   // at 250 MHz, so it only ever expires - fatally - if the output is genuinely
@@ -129,6 +151,9 @@ program test_program_par_if;
   process current_process;
   string  current_process_random_state;
   int        current_test = 0;   // waveform navigation aid
+
+  // up_clk edges since the core reset was released, for the clock monitor.
+  int unsigned up_clk_since_reset = 0;
 
   // --------------------------
   // Device-side pins, through the IO VIPs
@@ -457,29 +482,15 @@ program test_program_par_if;
   // TC1: Register sanity
   // ----------------------------------------
   // sanity_test() verifies VERSION against its reset value and round-trips
-  // SCRATCH, then CONFIG.MEASURE_CLKS_EN is checked. The PAR_IF registers are
-  // not read back here: the later TCs program them and check the output.
+  // SCRATCH. The PAR_IF registers are not read back here: the later TCs
+  // program them and check the output. CONFIG.MEASURE_CLKS_EN and PD_CLK_COUNT
+  // are checked in TC10, once the monitor holds a full-window count.
   task automatic register_sanity_test();
-    logic [31:0] pd_cnt;
-    logic        measure_clks_en;
-
     current_test = 1;
     `INFO(("TC1: Register sanity"), ADI_VERBOSITY_LOW);
 
     ad9910.sanity_test();
 
-    // The regmap records the IP default (0); this BD sets MEASURE_CLKS_EN=1, so
-    // the expectation belongs here rather than in the reset value.
-    ad9910.get_config(measure_clks_en);
-    if (measure_clks_en) begin
-      `INFO(("  CONFIG.MEASURE_CLKS_EN = 1 - PASSED"), ADI_VERBOSITY_LOW);
-    end else begin
-      `ERROR(("  CONFIG.MEASURE_CLKS_EN = 0, expected 1"));
-    end
-
-    ad9910.get_pd_clk_count(pd_cnt);
-    `INFO(("  PD_CLK_COUNT = %0d (monitor needs ~655 us to update)", pd_cnt),
-          ADI_VERBOSITY_LOW);
     `INFO(("  Register sanity - PASSED"), ADI_VERBOSITY_LOW);
   endtask
 
@@ -731,6 +742,46 @@ program test_program_par_if;
     check_stream(samples, "Ramp sawtooth-down");
   endtask
 
+  // ----------------------------------------
+  // TC10: pd_clk monitor
+  // ----------------------------------------
+  // Deliberately last. up_clock_mon captures a count once per 16-bit up_clk
+  // window (65536 cycles, ~655 us at 100 MHz) and the first capture after the
+  // reset release is partial, so a full-window count is only available about
+  // 1.3 ms into the run - well after the other TCs finish. This TC waits for
+  // it; the wait is most of the suite's runtime.
+  //
+  // MEASURE_CLKS_EN only generates the clock monitors, so nothing but this TC
+  // depends on it: if the BD was built without it, that is an error here and
+  // the wait is skipped, since the count registers are then tied to 0.
+  task automatic clock_monitor_test();
+    logic        measure_clks_en;
+    logic [31:0] pd_cnt;
+
+    current_test = 10;
+    `INFO(("TC10: pd_clk monitor"), ADI_VERBOSITY_LOW);
+
+    // The regmap records the IP default (0); this BD sets MEASURE_CLKS_EN=1, so
+    // the expectation belongs here rather than in the reset value.
+    ad9910.get_config(measure_clks_en);
+    if (!measure_clks_en) begin
+      `ERROR(("  CONFIG.MEASURE_CLKS_EN = 0, expected 1: the clock monitors are not generated"));
+      return;
+    end
+
+    wait (up_clk_since_reset >= 2 * (CLK_MON_WINDOW_UP_CLK + CLK_MON_HANDSHAKE_UP_CLK));
+
+    ad9910.get_pd_clk_count(pd_cnt);
+    if ((pd_cnt >= CLK_MON_EXPECTED - CLK_MON_TOLERANCE) &&
+        (pd_cnt <= CLK_MON_EXPECTED + CLK_MON_TOLERANCE)) begin
+      `INFO(("  PD_CLK_COUNT=%0d (%0d MHz) - PASSED", pd_cnt, PD_CLK_MHZ),
+            ADI_VERBOSITY_LOW);
+    end else begin
+      `ERROR(("  PD_CLK_COUNT=%0d, expected %0d +/- %0d (%0d MHz against %0d MHz up_clk)",
+              pd_cnt, CLK_MON_EXPECTED, CLK_MON_TOLERANCE, PD_CLK_MHZ, UP_CLK_MHZ));
+    end
+  endtask
+
   // --------------------------
   // Main test sequence
   // --------------------------
@@ -782,7 +833,8 @@ program test_program_par_if;
       .bus(base_env.mng.master_sequencer),
       .base_address(`AXI_AD9910_BA));
 
-    // Ramp and backpressure TCs run long; widen the default 1 ms watchdog.
+    // TC10 waits for the clock monitor's first full-window count, so the suite
+    // runs ~1.3 ms; widen the default 1 ms watchdog.
     base_env.simulation_watchdog.update_timer(32'd5_000_000);
     base_env.simulation_watchdog.reset();
 
@@ -792,6 +844,13 @@ program test_program_par_if;
     // holding both clock domains until software clears it.
     ad9910.set_reset_ctrl(.reset(1'b0));
     wait_pd_reset_release();
+    // Start counting up_clk for TC10.
+    fork
+      forever begin
+        wait_up_clk(1);
+        up_clk_since_reset++;
+      end
+    join_none
 
     register_sanity_test();
     single_transfer_test();
@@ -802,6 +861,7 @@ program test_program_par_if;
     ext_trigger_test();
     f_cfg_test();
     ramp_integrity_test();
+    clock_monitor_test();
 
     // ----------------------------------------
     // Finish

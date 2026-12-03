@@ -261,8 +261,6 @@ Reset release (TC2)
 
 * Clear RESET_CTRL. The core comes out of reset held, so software must release
   it
-* Read and log SYNC_CLK_CNT. The clock monitor only captures once per 65536
-  up_clk cycles (~655 µs), so its value is checked later, in TC16
 * Enable the DRG model in ``DRG_DWELL`` shape, with the completion checker off
 
 Simple mode (TC3)
@@ -432,10 +430,16 @@ IRQ mask, table and write-1-to-clear (TC15)
 Clock monitors (TC16)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This test runs last. It waits until two 65536-up_clk monitor windows have
-passed since the reset release, so a full-window count has been captured:
+This test runs last. The clock monitors capture a count once per 65536-up_clk
+window (~655 µs), and the first capture after the reset release covers only
+part of a window. The test therefore waits two windows, plus an allowance for
+the monitor's handshake, so that a full-window count has been captured:
 
-* Read SYNC_CLK_CNT and PD_CLK_COUNT and verify both report a running clock
+* Verify CONFIG reports ``MEASURE_CLKS_EN=1``. If it does not, the monitors
+  are not generated, so the test reports an error and skips the wait
+* Read SYNC_CLK_CNT and PD_CLK_COUNT and verify each reads the count expected
+  for a 250 MHz clock, ±1. The monitor counts clock edges over one window, so
+  against the 100 MHz up_clk the expected count is 65536 × 250 / 100 = 163840
 
 test_program_par_if
 -------------------------------------------------------------------------------
@@ -464,7 +468,6 @@ Register sanity (TC1)
 
 * Run the API sanity test: verify VERSION against its reset value and
   write/read back the SCRATCH register
-* Verify CONFIG reports ``MEASURE_CLKS_EN=1``
 
 Single transfer and width mapping (TC2)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -518,6 +521,19 @@ Ramp data integrity (TC9)
 * Stream a 256-sample 16-bit sawtooth-up, triangle and sawtooth-down ramp at
   the fastest update rate
 * Verify each ramp sample-for-sample
+
+pd_clk monitor (TC10)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+This test runs last, for the same reason as the DRG suite's TC16: the clock
+monitor only holds a full-window count about 1.3 ms after the reset release.
+The other test cases finish well before that, so this test waits for it, and
+the wait accounts for most of the suite's simulation time:
+
+* Verify CONFIG reports ``MEASURE_CLKS_EN=1``. If it does not, the monitors
+  are not generated, so the test reports an error and skips the wait
+* Read PD_CLK_COUNT and verify it reads 163840 ±1, the count expected for the
+  250 MHz pd_clk against the 100 MHz up_clk
 
 Building the testbench
 -------------------------------------------------------------------------------

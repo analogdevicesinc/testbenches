@@ -54,6 +54,7 @@
 `include "axi_definitions.svh"
 
 import logger_pkg::*;
+import adi_datatypes_pkg::*;
 import adi_axi_agent_pkg::*;
 import axi_vip_pkg::*;
 import test_harness_env_pkg::*;
@@ -235,7 +236,7 @@ program test_program_par_if;
   // tx_enable marks one valid db_o word per pd_clk, so capturing db_o whenever
   // tx_enable is high yields one entry per emitted sample - the only way to
   // observe transfers now that the debug counters are gone.
-  logic [15:0] captured [$];
+  adi_fifo #(logic [15:0]) captured;
   bit          db_o_monitor_enabled = 0;
 
   // Forked from the main block once connect_io_vips() has run.
@@ -243,13 +244,13 @@ program test_program_par_if;
     forever begin
       wait_pd_clk(.n(1));
       if (db_o_monitor_enabled && get_tx_enable()) begin
-        captured.push_back(get_db_o());
+        void'(captured.push(.data(get_db_o())));
       end
     end
   endtask
 
   task enable_db_o_monitor();
-    captured.delete();
+    captured.clear();
     db_o_monitor_enabled = 1;
   endtask
 
@@ -422,10 +423,10 @@ program test_program_par_if;
       end
     end
     foreach (expected[i]) begin
-      if (captured[i] !== expected[i]) begin
+      if (captured.get(.index(i)) !== expected[i]) begin
         if (mism < 10) begin
           `ERROR(("  %s: sample %0d = 0x%04x, expected 0x%04x",
-                  label, i, captured[i], expected[i]));
+                  label, i, captured.get(.index(i)), expected[i]));
         end
         mism++;
       end
@@ -529,7 +530,7 @@ program test_program_par_if;
 
     if (captured.size() >= 2) begin
       `INFO(("  captured = 0x%04x, 0x%04x (DDR word 0x2222_1111)",
-             captured[0], captured[1]), ADI_VERBOSITY_LOW);
+             captured.get(.index(0)), captured.get(.index(1))), ADI_VERBOSITY_LOW);
     end
     check_stream(
       .expected(samples),
@@ -857,6 +858,10 @@ program test_program_par_if;
           ADI_VERBOSITY_NONE);
 
     connect_io_vips();
+    // Depth 0: unbounded.
+    captured = new(
+      .name("db_o capture"),
+      .depth(0));
     fork
       db_o_monitor();
     join_none

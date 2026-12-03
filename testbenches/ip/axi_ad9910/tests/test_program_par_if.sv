@@ -207,7 +207,10 @@ program test_program_par_if;
   // DDR backdoor helpers
   // --------------------------
   task ddr_write_word(input [31:0] addr, input [31:0] data);
-    base_env.ddr.slave_sequencer.BackdoorWrite32(xil_axi_uint'(addr), data, 4'hF);
+    base_env.ddr.slave_sequencer.BackdoorWrite32(
+      .addr(xil_axi_uint'(addr)),
+      .data(data),
+      .strb(4'hF));
   endtask
 
   // Pack an array of 16-bit samples into DDR, two per 32-bit word. The DMA
@@ -222,7 +225,7 @@ program test_program_par_if;
     for (int i = 0; i < nwords; i++) begin
       lo = s[2*i];
       hi = ((2*i + 1) < s.size()) ? s[2*i + 1] : 16'h0;
-      ddr_write_word(base_addr + i*4, {hi, lo});
+      ddr_write_word(.addr(base_addr + i*4), .data({hi, lo}));
     end
   endtask
 
@@ -265,9 +268,10 @@ program test_program_par_if;
   // and quantized TC6's transfer-time measurement.
   task automatic wait_captures(input int unsigned target, input int unsigned timeout_us);
     watchdog capture_wd;
-    capture_wd = new("wait_captures watchdog", timeout_us * 1000,
-                     $sformatf("fewer than %0d samples after %0d us",
-                               target, timeout_us));
+    capture_wd = new(
+      .name("wait_captures watchdog"),
+      .timer(timeout_us * 1000),
+      .message($sformatf("fewer than %0d samples after %0d us", target, timeout_us)));
     capture_wd.start();
     while (captured.size() < target) begin
       @(posedge `TH.`PD_CLK_VIP.clk_out);
@@ -300,11 +304,12 @@ program test_program_par_if;
   task automatic wait_tx_idle(input [31:0] rate);
     int unsigned quiet, run;
     watchdog     idle_wd;
-    quiet = tx_idle_quiet(rate);
+    quiet = tx_idle_quiet(.rate(rate));
     run   = 0;
-    idle_wd = new("wait_tx_idle watchdog", TX_IDLE_TIMEOUT_NS,
-                  $sformatf("output still active after %0d ns (rate=%0d)",
-                            TX_IDLE_TIMEOUT_NS, rate));
+    idle_wd = new(
+      .name("wait_tx_idle watchdog"),
+      .timer(TX_IDLE_TIMEOUT_NS),
+      .message($sformatf("output still active after %0d ns (rate=%0d)", TX_IDLE_TIMEOUT_NS, rate)));
     idle_wd.start();
     while (run < quiet) begin
       @(posedge `TH.`PD_CLK_VIP.clk_out);
@@ -322,7 +327,7 @@ program test_program_par_if;
 
   // Wait until the last register write has taken effect in the pd_clk domain.
   task automatic wait_up_to_pd_xfer();
-    wait_up_clk(XFER_WINDOW_UP_CLK);
+    wait_up_clk(.n(XFER_WINDOW_UP_CLK));
     repeat (XFER_SYNC_D_CLK + PD_CONSUMER_PD_CLK) @(posedge `TH.`PD_CLK_VIP.clk_out);
   endtask
 
@@ -342,15 +347,15 @@ program test_program_par_if;
       .cyclic(1'b0),
       .tlast(1'b0),
       .partial_reporting_en(1'b0));
-    tx_dma.set_src_addr(src_addr);
-    tx_dma.set_lengths(nsamples * 2 - 1, 0);
+    tx_dma.set_src_addr(.xfer_addr(src_addr));
+    tx_dma.set_lengths(.xfer_length_x(nsamples * 2 - 1), .xfer_length_y(0));
     tx_dma.transfer_start();
   endtask
 
   // Enable the parallel interface at the given internal update rate (0 = fastest,
   // one word per pd_clk). trig_mode 0 = internal rate counter, 1 = external ext_sync.
   task automatic enable_par_if(input [31:0] update_rate, input bit trig_mode = 0);
-    ad9910.set_par_update_rate(update_rate);
+    ad9910.set_par_update_rate(.par_update_rate(update_rate));
     ad9910.set_update_ctrl(.transfer_trig_mode(trig_mode),
                            .enable_p_if(1'b1),
                            .load_new_rate(1'b1));
@@ -376,12 +381,12 @@ program test_program_par_if;
   // the 18-sample offset seen while this suite was being brought up.
   task automatic run_transfer(input [31:0] src, input int unsigned nsamples,
                               input [31:0] rate, input int unsigned timeout_us);
-    enable_par_if(rate);
-    wait_tx_idle(rate);   // drain any residual from a prior transfer (monitor off)
+    enable_par_if(.update_rate(rate));
+    wait_tx_idle(.rate(rate));   // drain any residual from a prior transfer (monitor off)
     enable_db_o_monitor(); // clear and begin capturing the fresh transfer
-    start_dma_samples(src, nsamples);
-    wait_captures(nsamples, timeout_us);
-    wait_tx_idle(rate);   // let the transfer fully finish before disabling
+    start_dma_samples(.src_addr(src), .nsamples(nsamples));
+    wait_captures(.target(nsamples), .timeout_us(timeout_us));
+    wait_tx_idle(.rate(rate));   // let the transfer fully finish before disabling
     disable_db_o_monitor();
     disable_par_if();
     `INFO(("  (%0d samples captured)", captured.size()), ADI_VERBOSITY_LOW);
@@ -507,14 +512,21 @@ program test_program_par_if;
 
     samples = '{16'h1111, 16'h2222};   // DDR word 0 = 0x2222_1111
 
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, 2, 32'd100, 200);
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(2),
+      .rate(32'd100),
+      .timeout_us(200));
 
     if (captured.size() >= 2) begin
       `INFO(("  captured = 0x%04x, 0x%04x (DDR word 0x2222_1111)",
              captured[0], captured[1]), ADI_VERBOSITY_LOW);
     end
-    check_stream(samples, "Single transfer / mapping", .fatal(1));
+    check_stream(
+      .expected(samples),
+      .label("Single transfer / mapping"),
+      .fatal(1));
   endtask
 
   // ----------------------------------------
@@ -531,9 +543,13 @@ program test_program_par_if;
 
     samples = '{16'hAAAA, 16'hBBBB, 16'hCCCC, 16'hDDDD, 16'h0001, 16'hFFFE};
 
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, samples.size(), 32'd50, 200);
-    check_stream(samples, "Multi-word stream");
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(samples.size()),
+      .rate(32'd50),
+      .timeout_us(200));
+    check_stream(.expected(samples), .label("Multi-word stream"));
   endtask
 
   // ----------------------------------------
@@ -552,9 +568,13 @@ program test_program_par_if;
       samples[i] = 16'h1000 + i[15:0];
     end
 
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, N, 32'd10, 500);
-    check_stream(samples, "Continuous streaming");
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(N),
+      .rate(32'd10),
+      .timeout_us(500));
+    check_stream(.expected(samples), .label("Continuous streaming"));
   endtask
 
   // ----------------------------------------
@@ -574,9 +594,14 @@ program test_program_par_if;
       samples[i] = 16'h5000 + i[15:0];
     end
 
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, N, 32'd200, 2000);   // slow drain -> FIFO fills
-    check_stream(samples, "Backpressure");
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    // slow drain -> FIFO fills
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(N),
+      .rate(32'd200),
+      .timeout_us(2000));
+    check_stream(.expected(samples), .label("Backpressure"));
   endtask
 
   // ----------------------------------------
@@ -599,24 +624,24 @@ program test_program_par_if;
       samples[i] = 16'h6000 + i[15:0];
     end
 
-    ddr_write_samples(DDR_BASE, samples);
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
     enable_par_if(.update_rate(32'd200));
-    wait_tx_idle(32'd200); enable_db_o_monitor();
+    wait_tx_idle(.rate(32'd200)); enable_db_o_monitor();
     t0 = $time;
-    start_dma_samples(DDR_BASE, N);
-    wait_captures(N, 4000);
+    start_dma_samples(.src_addr(DDR_BASE), .nsamples(N));
+    wait_captures(.target(N), .timeout_us(4000));
     t_slow = $time - t0;
-    wait_tx_idle(32'd200);   // full drain, so TC7 starts with an empty FIFO
+    wait_tx_idle(.rate(32'd200));   // full drain, so TC7 starts with an empty FIFO
     disable_db_o_monitor(); disable_par_if();
 
-    ddr_write_samples(DDR_BASE, samples);
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
     enable_par_if(.update_rate(32'd20));
-    wait_tx_idle(32'd20); enable_db_o_monitor();
+    wait_tx_idle(.rate(32'd20)); enable_db_o_monitor();
     t0 = $time;
-    start_dma_samples(DDR_BASE, N);
-    wait_captures(N, 4000);
+    start_dma_samples(.src_addr(DDR_BASE), .nsamples(N));
+    wait_captures(.target(N), .timeout_us(4000));
     t_fast = $time - t0;
-    wait_tx_idle(32'd20);
+    wait_tx_idle(.rate(32'd20));
     disable_db_o_monitor(); disable_par_if();
 
     `INFO(("  %0d-sample transfer: slow(rate=200)=%0t fast(rate=20)=%0t",
@@ -646,12 +671,12 @@ program test_program_par_if;
       samples[i] = 16'h7000 + i[15:0];
     end
 
-    ddr_write_samples(DDR_BASE, samples);
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
     enable_db_o_monitor();
     // External trigger mode; internal rate irrelevant.
     enable_par_if(.update_rate(32'd0), .trig_mode(1'b1));
     // Load the samples into the FIFO (they wait for triggers).
-    start_dma_samples(DDR_BASE, N);
+    start_dma_samples(.src_addr(DDR_BASE), .nsamples(N));
     // Deliberately a blind wait, and deliberately generous: this one has to let
     // the DMA actually land samples in the FIFO, because the check below is
     // negative. Shortening it would let the check pass vacuously - with an empty
@@ -675,17 +700,17 @@ program test_program_par_if;
       wait_up_to_pd_xfer();
       ad9910.set_ext_trig_cfg(.ext_sync_disarm(1'b0), .ext_sync_arm(1'b1));
       wait_up_to_pd_xfer();
-      ext_sync_vif.set_io(1'b1); // sync_in rising -> fire
+      ext_sync_vif.set_io(.o(1'b1)); // sync_in rising -> fire
       repeat (EXT_SYNC_PULSE_PD_CLK) @(posedge `TH.`PD_CLK_VIP.clk_out);
-      ext_sync_vif.set_io(1'b0);
+      ext_sync_vif.set_io(.o(1'b0));
       // Wait for THIS trigger's word instead of a blind settle. Stronger as well
       // as shorter: it asserts every individual trigger produces exactly one
       // word, where the old fixed wait only checked the total at the end.
-      wait_captures(i + 1, 10);
+      wait_captures(.target(i + 1), .timeout_us(10));
     end
     disable_par_if();
     disable_db_o_monitor();
-    check_stream(samples, "External trigger");
+    check_stream(.expected(samples), .label("External trigger"));
   endtask
 
   // ----------------------------------------
@@ -699,14 +724,14 @@ program test_program_par_if;
     `INFO(("TC8: F_CFG -> f_o"), ADI_VERBOSITY_LOW);
 
     for (int v = 0; v < 4; v++) begin
-      ad9910.set_f_cfg(v[1:0]);
+      ad9910.set_f_cfg(.f_cfg(v[1:0]));
       wait_up_to_pd_xfer();
       if (get_f_o() !== v[1:0]) begin
         `ERROR(("  F_CFG=%0d -> f_o=0x%01x, expected 0x%01x", v, get_f_o(), v[1:0]));
         ok = 0;
       end
     end
-    ad9910.set_f_cfg(2'h0);
+    ad9910.set_f_cfg(.f_cfg(2'h0));
     wait_up_to_pd_xfer();
     if (ok) begin
       `INFO(("  All 4 F_CFG values reflected on f_o - PASSED"), ADI_VERBOSITY_LOW);
@@ -726,20 +751,50 @@ program test_program_par_if;
     current_test = 9;
     `INFO(("TC9: Ramp data integrity"), ADI_VERBOSITY_LOW);
 
-    build_ramp(samples, N, 16'h0000, 16'hFF00, STEP, RAMP_SAW_UP);
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, N, 32'd0, 2000);
-    check_stream(samples, "Ramp sawtooth-up");
+    build_ramp(
+      .s(samples),
+      .n(N),
+      .lo(16'h0000),
+      .hi(16'hFF00),
+      .step(STEP),
+      .mode(RAMP_SAW_UP));
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(N),
+      .rate(32'd0),
+      .timeout_us(2000));
+    check_stream(.expected(samples), .label("Ramp sawtooth-up"));
 
-    build_ramp(samples, N, 16'h0000, 16'hFF00, STEP, RAMP_TRIANGLE);
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, N, 32'd0, 2000);
-    check_stream(samples, "Ramp triangle");
+    build_ramp(
+      .s(samples),
+      .n(N),
+      .lo(16'h0000),
+      .hi(16'hFF00),
+      .step(STEP),
+      .mode(RAMP_TRIANGLE));
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(N),
+      .rate(32'd0),
+      .timeout_us(2000));
+    check_stream(.expected(samples), .label("Ramp triangle"));
 
-    build_ramp(samples, N, 16'h0000, 16'hFF00, STEP, RAMP_SAW_DOWN);
-    ddr_write_samples(DDR_BASE, samples);
-    run_transfer(DDR_BASE, N, 32'd0, 2000);
-    check_stream(samples, "Ramp sawtooth-down");
+    build_ramp(
+      .s(samples),
+      .n(N),
+      .lo(16'h0000),
+      .hi(16'hFF00),
+      .step(STEP),
+      .mode(RAMP_SAW_DOWN));
+    ddr_write_samples(.base_addr(DDR_BASE), .s(samples));
+    run_transfer(
+      .src(DDR_BASE),
+      .nsamples(N),
+      .rate(32'd0),
+      .timeout_us(2000));
+    check_stream(.expected(samples), .label("Ramp sawtooth-down"));
   endtask
 
   // ----------------------------------------
@@ -763,7 +818,7 @@ program test_program_par_if;
 
     // The regmap records the IP default (0); this BD sets MEASURE_CLKS_EN=1, so
     // the expectation belongs here rather than in the reset value.
-    ad9910.get_config(measure_clks_en);
+    ad9910.get_config(.measure_clks_en(measure_clks_en));
     if (!measure_clks_en) begin
       `ERROR(("  CONFIG.MEASURE_CLKS_EN = 0, expected 1: the clock monitors are not generated"));
       return;
@@ -771,7 +826,7 @@ program test_program_par_if;
 
     wait (up_clk_since_reset >= 2 * (CLK_MON_WINDOW_UP_CLK + CLK_MON_HANDSHAKE_UP_CLK));
 
-    ad9910.get_pd_clk_count(pd_cnt);
+    ad9910.get_pd_clk_count(.pd_clk_count(pd_cnt));
     if ((pd_cnt >= CLK_MON_EXPECTED - CLK_MON_TOLERANCE) &&
         (pd_cnt <= CLK_MON_EXPECTED + CLK_MON_TOLERANCE)) begin
       `INFO(("  PD_CLK_COUNT=%0d (%0d MHz) - PASSED", pd_cnt, PD_CLK_MHZ),
@@ -786,7 +841,7 @@ program test_program_par_if;
   // Main test sequence
   // --------------------------
   initial begin
-    setLoggerVerbosity(ADI_VERBOSITY_NONE);
+    setLoggerVerbosity(.value(ADI_VERBOSITY_NONE));
 
     current_process = process::self();
     current_process_random_state = current_process.get_randstate();
@@ -799,9 +854,9 @@ program test_program_par_if;
     join_none
 
     // Unused DRG-side outputs held quiet.
-    ext_sync_vif.set_io(1'b0);
-    drover_vif.set_io(1'b0);
-    ram_swp_ovr_vif.set_io(1'b0);
+    ext_sync_vif.set_io(.o(1'b0));
+    drover_vif.set_io(.o(1'b0));
+    ram_swp_ovr_vif.set_io(.o(1'b0));
 
     base_env = new(
       .name("Base Environment"),
@@ -824,7 +879,10 @@ program test_program_par_if;
     base_env.sys_reset();
 
     // DMA driver over the manager sequencer.
-    tx_dma = new("TX_DMA", base_env.mng.master_sequencer, `TX_DMA_BA);
+    tx_dma = new(
+      .name("TX_DMA"),
+      .bus(base_env.mng.master_sequencer),
+      .base_address(`TX_DMA_BA));
     tx_dma.probe();
     tx_dma.enable_dma();
 
@@ -835,7 +893,7 @@ program test_program_par_if;
 
     // TC10 waits for the clock monitor's first full-window count, so the suite
     // runs ~1.3 ms; widen the default 1 ms watchdog.
-    base_env.simulation_watchdog.update_timer(32'd5_000_000);
+    base_env.simulation_watchdog.update_timer(.timer(32'd5_000_000));
     base_env.simulation_watchdog.reset();
 
     `INFO(("==== AD9910 Parallel Interface Testbench (PAR_IF) ===="), ADI_VERBOSITY_LOW);
@@ -847,7 +905,7 @@ program test_program_par_if;
     // Start counting up_clk for TC10.
     fork
       forever begin
-        wait_up_clk(1);
+        wait_up_clk(.n(1));
         up_clk_since_reset++;
       end
     join_none

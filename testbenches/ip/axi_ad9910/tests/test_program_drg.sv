@@ -235,7 +235,7 @@ program test_program_drg;
 
   function automatic void set_drover(input logic v);
     drover_level = v;
-    drover_vif.set_io(v);
+    drover_vif.set_io(.o(v));
   endfunction
 
 
@@ -288,7 +288,7 @@ program test_program_drg;
   task automatic drg_model();
     logic drctl;
     drg_counter = DRG_LOWER_LIMIT;
-    set_drover(1'b1);                // parked at the lower limit
+    set_drover(.v(1'b1));                // parked at the lower limit
 
     forever begin
       @(posedge `TH.`SYNC_CLK_VIP.clk_out);
@@ -342,7 +342,7 @@ program test_program_drg;
         // "The ramp is at a limit" in both shapes, but that reads as a level
         // wherever the ramp dwells and as a one sync_clk-cycle pulse per blade in a
         // sawtooth, on the sync_clk cycle the lower limit is reloaded.
-        set_drover((drg_counter == DRG_UPPER_LIMIT) || (drg_counter == DRG_LOWER_LIMIT));
+        set_drover(.v((drg_counter == DRG_UPPER_LIMIT) || (drg_counter == DRG_LOWER_LIMIT)));
         drg_drctl_prev = drctl;
       end
     end
@@ -357,7 +357,7 @@ program test_program_drg;
     // While disabled the model stops driving drover, so park it low rather
     // than leaving it asserted - drover is a level source into irq_int[2] and
     // a stuck-high pin re-latches the interrupt as fast as software clears it.
-    set_drover(enable ? 1'b1 : 1'b0);
+    set_drover(.v(enable ? 1'b1 : 1'b0));
     drover_rise_count     = 0;
     ramp_truncation_count = 0;
     drg_retrace_count     = 0;
@@ -403,9 +403,10 @@ program test_program_drg;
     cyc_high       = 0;
     prev           = get_drctl();
 
-    measure_wd = new("measure_drctl_waveform watchdog", timeout_us * 1000,
-                     $sformatf("fewer than %0d drctl periods after %0d us",
-                               n_periods, timeout_us));
+    measure_wd = new(
+      .name("measure_drctl_waveform watchdog"),
+      .timer(timeout_us * 1000),
+      .message($sformatf("fewer than %0d drctl periods after %0d us", n_periods, timeout_us)));
     measure_wd.start();
     while (got < n_periods) begin
       @(posedge `TH.`SYNC_CLK_VIP.clk_out);
@@ -562,7 +563,7 @@ program test_program_drg;
 
   // Wait until the last register write has taken effect in the sync_clk domain.
   task automatic wait_up_to_sync_xfer();
-    wait_up_clk(XFER_WINDOW_CYCLES);
+    wait_up_clk(.n(XFER_WINDOW_CYCLES));
     repeat (XFER_SYNC_CYCLES + SYNC_CONSUMER_SYNC_CLK) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
   endtask
 
@@ -577,7 +578,7 @@ program test_program_drg;
   // Wait until the current sync_clk-domain IRQ state is readable in IRQ_TABLE.
   task automatic wait_sync_to_up_status();
     repeat (IRQ_SOURCE_SYNC_CLK + XFER_WINDOW_CYCLES) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-    wait_up_clk(XFER_SYNC_CYCLES + 1);
+    wait_up_clk(.n(XFER_SYNC_CYCLES + 1));
   endtask
 
   // Wait until a RESET_CTRL release has propagated into both core domains.
@@ -595,11 +596,11 @@ program test_program_drg;
   task automatic measure_cdc_xfer_jitter();
     int n;
     n = 0;
-    wait_up_clk(1);
+    wait_up_clk(.n(1));
     fork
       begin
         fork
-          wait_up_clk(XFER_WINDOW_CYCLES);
+          wait_up_clk(.n(XFER_WINDOW_CYCLES));
           forever begin
             @(posedge `TH.`SYNC_CLK_VIP.clk_out);
             n++;
@@ -623,8 +624,8 @@ program test_program_drg;
   // on an intermediate new-period/old-width pair.
   task automatic program_pwm(input int unsigned p, input int unsigned w);
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b0), .drctl_init(1'b0), .drhold(1'b0));
-    ad9910.set_drctl_period(p);
-    ad9910.set_drctl_width(w);
+    ad9910.set_drctl_period(.drctl_period(p));
+    ad9910.set_drctl_width(.drctl_width(w));
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b1), .drctl_init(1'b0), .drhold(1'b0));
     wait_up_to_sync_xfer();
   endtask
@@ -646,9 +647,9 @@ program test_program_drg;
     input  int unsigned dly,
     output int unsigned cycles
   );
-    ad9910.set_bst_delay(dly);
-    ad9910.set_drctl_period(PWM_PERIOD);
-    ad9910.set_drctl_width(PWM_WIDTH);
+    ad9910.set_bst_delay(.delay_bst_ramp_delay(dly));
+    ad9910.set_drctl_period(.drctl_period(PWM_PERIOD));
+    ad9910.set_drctl_width(.drctl_width(PWM_WIDTH));
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b1), .drctl_init(1'b0), .drhold(1'b0));
     // The delay plus two whole periods: end_period_d has to fire for the new
     // BST_DELAY to be latched, so the priming window must outlast a period.
@@ -658,7 +659,10 @@ program test_program_drg;
     repeat (dly + 2 * PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
 
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b1), .drctl_init(1'b0), .drhold(1'b0));
-    wait_drctl_level(1'b1, 40000, cycles);
+    wait_drctl_level(
+      .level(1'b1),
+      .timeout_cyc(40000),
+      .cycles(cycles));
   endtask
 
   // Measure one burst-delay configuration at the base duty cycle: `bursts`
@@ -685,19 +689,23 @@ program test_program_drg;
     // BURST_DELAY is not one of the registers auto_ramp_mode_update watches, so
     // it is written while stopped and picked up by the restart program_pwm does.
     stop_pwm();
-    ad9910.set_burst_delay(burst_delay);
-    program_pwm(PWM_PERIOD, PWM_WIDTH);
+    ad9910.set_burst_delay(.burst_delay(burst_delay));
+    program_pwm(.p(PWM_PERIOD), .w(PWM_WIDTH));
 
     // Three bursts' worth of rising edges: within a burst the gap is one
     // period, and at each burst boundary it grows by BURST_DELAY.
-    measure_drctl_waveform(n_gaps, 800, high_c, per_c);
+    measure_drctl_waveform(
+      .n_periods(n_gaps),
+      .timeout_us(800),
+      .high_cycles(high_c),
+      .period_cycles(per_c));
 
     // Two gap values occur, both in sync_clk cycles. Within a burst, successive
     // rising edges are one PWM period apart (short_gap == PWM_PERIOD). At a burst
     // boundary the gap grows by the programmed BURST_DELAY (long_gap). n_long
     // counts the boundaries.
-    short_gap = min_of(per_c);
-    long_gap  = max_of(per_c);
+    short_gap = min_of(.a(per_c));
+    long_gap  = max_of(.a(per_c));
     n_long    = 0;
     foreach (per_c[k]) begin
       if (per_c[k] > (short_gap + long_gap) / 2) begin
@@ -722,14 +730,14 @@ program test_program_drg;
     // honoured additively rather than scaled somewhere.
     overhead  = long_gap - short_gap - burst_delay;
 
-    `INFO(("  BURST_DELAY=%0d gaps=%s", burst_delay, fmt_array(per_c)),
+    `INFO(("  BURST_DELAY=%0d gaps=%s", burst_delay, fmt_array(.a(per_c))),
           ADI_VERBOSITY_LOW);
 
     // The high time must be unaffected by the burst machinery - the delays
     // shift when drctl toggles, never the pulse shape.
-    if (!all_equal(high_c, PWM_WIDTH)) begin
+    if (!all_equal(.a(high_c), .v(PWM_WIDTH))) begin
       `ERROR(("  BURST_DELAY=%0d disturbed the high time: %s (expected %0d)",
-              burst_delay, fmt_array(high_c), PWM_WIDTH));
+              burst_delay, fmt_array(.a(high_c)), PWM_WIDTH));
     end
 
     if (short_gap != PWM_PERIOD) begin
@@ -756,9 +764,18 @@ program test_program_drg;
     // boundary, so the burst that just fell is complete. Cosmetic only: no check
     // reads this, but it keeps truncated/lone triangles out of the waveform.
     forever begin
-      wait_drctl_level(1'b0, 2 * PWM_PERIOD, settle_cyc);                 // current triangle's high phase ends
-      wait_drctl_level(1'b1, (PWM_PERIOD - PWM_WIDTH) + 16, settle_cyc);  // next rise within an intra-burst low?
-      if (settle_cyc >= (PWM_PERIOD - PWM_WIDTH) + 16) begin              // timed out -> low is a burst boundary
+      // current triangle's high phase ends
+      wait_drctl_level(
+        .level(1'b0),
+        .timeout_cyc(2 * PWM_PERIOD),
+        .cycles(settle_cyc));
+      // next rise within an intra-burst low?
+      wait_drctl_level(
+        .level(1'b1),
+        .timeout_cyc((PWM_PERIOD - PWM_WIDTH) + 16),
+        .cycles(settle_cyc));
+      // timed out -> low is a burst boundary
+      if (settle_cyc >= (PWM_PERIOD - PWM_WIDTH) + 16) begin
         break;
       end
     end
@@ -779,15 +796,19 @@ program test_program_drg;
     int unsigned per_c[];
     string       msg;
 
-    program_pwm(p, w);
-    measure_drctl_waveform(n_periods, 200, high_c, per_c);
+    program_pwm(.p(p), .w(w));
+    measure_drctl_waveform(
+      .n_periods(n_periods),
+      .timeout_us(200),
+      .high_cycles(high_c),
+      .period_cycles(per_c));
 
-    if (all_equal(high_c, exp_high) && all_equal(per_c, exp_period)) begin
+    if (all_equal(.a(high_c), .v(exp_high)) && all_equal(.a(per_c), .v(exp_period))) begin
       `INFO(("  P=%0d W=%0d -> high=%0d period=%0d - PASSED", p, w, exp_high, exp_period),
             ADI_VERBOSITY_LOW);
     end else begin
       msg = $sformatf("  P=%0d W=%0d: expected high=%0d period=%0d, measured high=%s period=%s",
-                      p, w, exp_high, exp_period, fmt_array(high_c), fmt_array(per_c));
+                      p, w, exp_high, exp_period, fmt_array(.a(high_c)), fmt_array(.a(per_c)));
       if (fatal) begin
         `FATAL(("%s", msg));
       end else begin
@@ -819,9 +840,10 @@ program test_program_drg;
     cyc     = 0;
     prev    = get_trig_out();
 
-    measure_wd = new("measure_trig_pulses watchdog", timeout_us * 1000,
-                     $sformatf("fewer than %0d trig_out pulses after %0d us",
-                               n_pulses, timeout_us));
+    measure_wd = new(
+      .name("measure_trig_pulses watchdog"),
+      .timer(timeout_us * 1000),
+      .message($sformatf("fewer than %0d trig_out pulses after %0d us", n_pulses, timeout_us)));
     measure_wd.start();
     while (got < n_pulses) begin
       @(posedge `TH.`SYNC_CLK_VIP.clk_out);
@@ -866,7 +888,11 @@ program test_program_drg;
 
     begin
       logic [7:0] fpga_technology, fpga_family, speed_grade, dev_package;
-      ad9910.get_device_info(fpga_technology, fpga_family, speed_grade, dev_package);
+      ad9910.get_device_info(
+        .fpga_technology(fpga_technology),
+        .fpga_family(fpga_family),
+        .speed_grade(speed_grade),
+        .dev_package(dev_package));
       `INFO(("  DEVICE_INFO: technology=%0d family=%0d speed=%0d package=%0d",
              fpga_technology, fpga_family, speed_grade, dev_package),
             ADI_VERBOSITY_LOW);
@@ -880,14 +906,14 @@ program test_program_drg;
     current_test = 2;
     `INFO(("TC2: Reset release"), ADI_VERBOSITY_LOW);
 
-    ad9910.set_reset_ctrl(32'h0);
+    ad9910.set_reset_ctrl(.reset(32'h0));
     wait_core_reset_release();
     // Start counting up_clk for TC16: the clock monitors only hold a
     // full-window count about 1.3 ms after this release, longer than most of
     // this suite, so they are checked last.
     fork
       forever begin
-        wait_up_clk(1);
+        wait_up_clk(.n(1));
         up_clk_since_reset++;
       end
     join_none
@@ -936,12 +962,24 @@ program test_program_drg;
     // is what makes the trace read as a repeating chirp. Reverted below - dwell
     // is the part's reset configuration and stays the suite's baseline, so
     // sawtooth is only in force where it is being exercised.
-    enable_drg_model(1, 0, DRG_SAWTOOTH);
+    enable_drg_model(
+      .enable(1),
+      .check_completion(0),
+      .shape(DRG_SAWTOOTH));
 
     // Fatal: the rest of the suite runs on this duty cycle.
-    check_pwm(PWM_PERIOD, PWM_WIDTH, 6, PWM_WIDTH, PWM_PERIOD, .fatal(1));
+    check_pwm(
+      .p(PWM_PERIOD),
+      .w(PWM_WIDTH),
+      .n_periods(6),
+      .exp_high(PWM_WIDTH),
+      .exp_period(PWM_PERIOD),
+      .fatal(1));
 
-    enable_drg_model(1, 0, DRG_DWELL);
+    enable_drg_model(
+      .enable(1),
+      .check_completion(0),
+      .shape(DRG_DWELL));
   endtask
 
   // ----------------------------------------
@@ -959,7 +997,12 @@ program test_program_drg;
     begin
       automatic int unsigned duty_w[] = '{1, 50, 200, 400, 500, 600, 800, 950, 990};
       foreach (duty_w[k]) begin
-        check_pwm(PWM_PERIOD, duty_w[k], 4, duty_w[k], PWM_PERIOD);
+        check_pwm(
+          .p(PWM_PERIOD),
+          .w(duty_w[k]),
+          .n_periods(4),
+          .exp_high(duty_w[k]),
+          .exp_period(PWM_PERIOD));
       end
     end
 
@@ -970,7 +1013,12 @@ program test_program_drg;
     begin
       automatic int unsigned per_p[] = '{100, 250, 500, 1000, 2000, 4000};
       foreach (per_p[k]) begin
-        check_pwm(per_p[k], per_p[k] / 2, 4, per_p[k] / 2, per_p[k]);
+        check_pwm(
+          .p(per_p[k]),
+          .w(per_p[k] / 2),
+          .n_periods(4),
+          .exp_high(per_p[k] / 2),
+          .exp_period(per_p[k]));
       end
     end
 
@@ -980,15 +1028,19 @@ program test_program_drg;
     begin
       int unsigned high_c[];
       int unsigned per_c[];
-      ad9910.set_drctl_period(32'd800);
-      ad9910.set_drctl_width(32'd200);
+      ad9910.set_drctl_period(.drctl_period(32'd800));
+      ad9910.set_drctl_width(.drctl_width(32'd200));
       wait_up_to_sync_xfer();
-      measure_drctl_waveform(4, 200, high_c, per_c);
-      if (all_equal(high_c, 200) && all_equal(per_c, 800)) begin
+      measure_drctl_waveform(
+        .n_periods(4),
+        .timeout_us(200),
+        .high_cycles(high_c),
+        .period_cycles(per_c));
+      if (all_equal(.a(high_c), .v(200)) && all_equal(.a(per_c), .v(800))) begin
         `INFO(("  Live reconfigure to P=800 W=200 converged - PASSED"), ADI_VERBOSITY_LOW);
       end else begin
         `ERROR(("  Live reconfigure: high=%s period=%s (expected 200 / 800)",
-                fmt_array(high_c), fmt_array(per_c)));
+                fmt_array(.a(high_c)), fmt_array(.a(per_c))));
       end
     end
   endtask
@@ -1004,27 +1056,40 @@ program test_program_drg;
 
     // Each window spans three whole periods, so a duty cycle that had not been
     // suppressed would have toggled several times inside it.
-    program_pwm(PWM_PERIOD, 0);
-    check_drctl_static(1'b0, 3 * PWM_PERIOD, "W=0");
+    program_pwm(.p(PWM_PERIOD), .w(0));
+    check_drctl_static(
+      .level(1'b0),
+      .window_cyc(3 * PWM_PERIOD),
+      .label("W=0"));
 
-    program_pwm(PWM_PERIOD, PWM_PERIOD);
-    check_drctl_static(1'b1, 3 * PWM_PERIOD, "W=P");
+    program_pwm(.p(PWM_PERIOD), .w(PWM_PERIOD));
+    check_drctl_static(
+      .level(1'b1),
+      .window_cyc(3 * PWM_PERIOD),
+      .label("W=P"));
 
-    program_pwm(PWM_PERIOD, PWM_PERIOD + PWM_PERIOD / 2);
-    check_drctl_static(1'b1, 3 * PWM_PERIOD, "W>P");
+    program_pwm(.p(PWM_PERIOD), .w(PWM_PERIOD + PWM_PERIOD / 2));
+    check_drctl_static(
+      .level(1'b1),
+      .window_cyc(3 * PWM_PERIOD),
+      .label("W>P"));
 
     // P=1 is special-cased: drctl toggles every sync_clk cycle and W is
     // ignored, so the observable waveform is 1 sync_clk cycle high, 1 sync_clk cycle low.
     begin
       int unsigned high_c[];
       int unsigned per_c[];
-      program_pwm(1, 0);
-      measure_drctl_waveform(6, 200, high_c, per_c);
-      if (all_equal(high_c, 1) && all_equal(per_c, 2)) begin
+      program_pwm(.p(1), .w(0));
+      measure_drctl_waveform(
+        .n_periods(6),
+        .timeout_us(200),
+        .high_cycles(high_c),
+        .period_cycles(per_c));
+      if (all_equal(.a(high_c), .v(1)) && all_equal(.a(per_c), .v(2))) begin
         `INFO(("  P=1 -> drctl toggles every sync_clk cycle - PASSED"), ADI_VERBOSITY_LOW);
       end else begin
         `ERROR(("  P=1: high=%s period=%s (expected 1 / 2)",
-                fmt_array(high_c), fmt_array(per_c)));
+                fmt_array(.a(high_c)), fmt_array(.a(per_c))));
       end
     end
 
@@ -1051,9 +1116,9 @@ program test_program_drg;
     `INFO(("TC7: Start delay"), ADI_VERBOSITY_LOW);
 
     stop_pwm();
-    measure_start_delay(DLY_SHORT, t_short);
+    measure_start_delay(.dly(DLY_SHORT), .cycles(t_short));
     stop_pwm();
-    measure_start_delay(DLY_LONG, t_long);
+    measure_start_delay(.dly(DLY_LONG), .cycles(t_long));
 
     delta = t_long - t_short;
     `INFO(("  first edge at %0d sync_clk cycles (delay=%0d) and %0d sync_clk cycles (delay=%0d), delta=%0d",
@@ -1078,7 +1143,7 @@ program test_program_drg;
     end
 
     stop_pwm();
-    ad9910.set_bst_delay(32'd0);
+    ad9910.set_bst_delay(.delay_bst_ramp_delay(32'd0));
   endtask
 
   // ----------------------------------------
@@ -1100,10 +1165,13 @@ program test_program_drg;
     overheads = new[burst_delays.size()];
 
     stop_pwm();
-    ad9910.set_ramp_bursts(BURSTS);
+    ad9910.set_ramp_bursts(.ramp_bursts(BURSTS));
 
     foreach (burst_delays[k]) begin
-      check_burst_delay(BURSTS, burst_delays[k], overheads[k]);
+      check_burst_delay(
+        .bursts(BURSTS),
+        .burst_delay(burst_delays[k]),
+        .overhead(overheads[k]));
     end
 
     // Entering and leaving the burst-delay state costs a fixed number of
@@ -1121,15 +1189,15 @@ program test_program_drg;
 
     if (overhead_constant) begin
       `INFO(("  Boundary overhead constant at %0d sync_clk cycles across delays %s - PASSED",
-             overheads[0], fmt_array(burst_delays)), ADI_VERBOSITY_LOW);
+             overheads[0], fmt_array(.a(burst_delays))), ADI_VERBOSITY_LOW);
     end else begin
       `ERROR(("  Boundary overhead varies with the programmed delay: delays=%s overheads=%s",
-              fmt_array(burst_delays), fmt_array(overheads)));
+              fmt_array(.a(burst_delays)), fmt_array(.a(overheads))));
     end
 
     stop_pwm();
-    ad9910.set_ramp_bursts(32'd0);
-    ad9910.set_burst_delay(32'd0);
+    ad9910.set_ramp_bursts(.ramp_bursts(32'd0));
+    ad9910.set_burst_delay(.burst_delay(32'd0));
   endtask
 
   // ----------------------------------------
@@ -1144,15 +1212,24 @@ program test_program_drg;
       int unsigned cyc;
       int unsigned n;
       stop_pwm();
-      ad9910.set_ramp_cfg(RAMP_CFG_PERIOD_STOP);
+      ad9910.set_ramp_cfg(.ramp_config(RAMP_CFG_PERIOD_STOP));
       fork
-        program_pwm(PWM_PERIOD, PWM_WIDTH);
-        count_periods_to_park(2 * PWM_PERIOD, 4 * PWM_PERIOD, n);
+        program_pwm(.p(PWM_PERIOD), .w(PWM_WIDTH));
+        count_periods_to_park(
+          .quiet_cyc(2 * PWM_PERIOD),
+          .max_cyc(4 * PWM_PERIOD),
+          .n(n));
       join
-      check_period_count(n, 1, "RAMP_CFG=period_stop");
+      check_period_count(
+        .n(n),
+        .expected(1),
+        .label("RAMP_CFG=period_stop"));
       // Returning to free-run clears stop_event and the ramp resumes.
-      ad9910.set_ramp_cfg(RAMP_CFG_FREE_RUN);
-      wait_drctl_level(1'b1, 20000, cyc);
+      ad9910.set_ramp_cfg(.ramp_config(RAMP_CFG_FREE_RUN));
+      wait_drctl_level(
+        .level(1'b1),
+        .timeout_cyc(20000),
+        .cycles(cyc));
       if (cyc < 20000) begin
         `INFO(("  Free-run restart after period stop (%0d sync_clk cycles) - PASSED", cyc),
               ADI_VERBOSITY_LOW);
@@ -1169,27 +1246,37 @@ program test_program_drg;
       localparam int STOP_BURSTS = 3;
 
       stop_pwm();
-      ad9910.set_ramp_bursts(STOP_BURSTS);
-      ad9910.set_ramp_cfg(RAMP_CFG_BURST_STOP);
+      ad9910.set_ramp_bursts(.ramp_bursts(STOP_BURSTS));
+      ad9910.set_ramp_cfg(.ramp_config(RAMP_CFG_BURST_STOP));
       // As above, but a whole burst is allowed to run before the park.
       fork
-        program_pwm(PWM_PERIOD, PWM_WIDTH);
-        count_periods_to_park(2 * PWM_PERIOD, (STOP_BURSTS + 3) * PWM_PERIOD, n);
+        program_pwm(.p(PWM_PERIOD), .w(PWM_WIDTH));
+        count_periods_to_park(
+          .quiet_cyc(2 * PWM_PERIOD),
+          .max_cyc((STOP_BURSTS + 3) * PWM_PERIOD),
+          .n(n));
       join
-      check_period_count(n, STOP_BURSTS, "RAMP_CFG=burst_stop");
+      check_period_count(
+        .n(n),
+        .expected(STOP_BURSTS),
+        .label("RAMP_CFG=burst_stop"));
 
-      ad9910.set_ramp_cfg(RAMP_CFG_FREE_RUN);
-      measure_drctl_waveform(4, 200, high_c, per_c);
-      if (all_equal(per_c, PWM_PERIOD)) begin
+      ad9910.set_ramp_cfg(.ramp_config(RAMP_CFG_FREE_RUN));
+      measure_drctl_waveform(
+        .n_periods(4),
+        .timeout_us(200),
+        .high_cycles(high_c),
+        .period_cycles(per_c));
+      if (all_equal(.a(per_c), .v(PWM_PERIOD))) begin
         `INFO(("  Free-run restart after burst stop - PASSED"), ADI_VERBOSITY_LOW);
       end else begin
         `ERROR(("  After burst-stop restart: period=%s (expected %0d)",
-                fmt_array(per_c), PWM_PERIOD));
+                fmt_array(.a(per_c)), PWM_PERIOD));
       end
 
       stop_pwm();
-      ad9910.set_ramp_bursts(32'd0);
-      ad9910.set_ramp_cfg(RAMP_CFG_FREE_RUN);
+      ad9910.set_ramp_bursts(.ramp_bursts(32'd0));
+      ad9910.set_ramp_cfg(.ramp_config(RAMP_CFG_FREE_RUN));
     end
   endtask
 
@@ -1228,13 +1315,13 @@ program test_program_drg;
     `INFO(("TC11: Profile output"), ADI_VERBOSITY_LOW);
 
     for (int p = 0; p < 8; p++) begin
-      ad9910.set_profile(p);
+      ad9910.set_profile(.profile(p));
       wait_up_to_sync_xfer();
       if (get_profile() !== p[2:0]) begin
         `ERROR(("  PROFILE=%0d but profile pin=%0d", p, get_profile()));
       end
     end
-    ad9910.set_profile(32'd0);
+    ad9910.set_profile(.profile(32'd0));
     `INFO(("  All 8 profile values - PASSED"), ADI_VERBOSITY_LOW);
   endtask
 
@@ -1263,8 +1350,11 @@ program test_program_drg;
       // Dwell, not the suite's sawtooth: this test is about whether the
       // programmed interval is long enough for a ramp, which only has an
       // answer when the ramp has an endpoint to fail to reach.
-      enable_drg_model(1, 1, DRG_DWELL);
-      program_pwm(GOOD_P, GOOD_W);
+      enable_drg_model(
+        .enable(1),
+        .check_completion(1),
+        .shape(DRG_DWELL));
+      program_pwm(.p(GOOD_P), .w(GOOD_W));
 
       rises_before = drover_rise_count;
       repeat (4 * GOOD_P) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
@@ -1301,8 +1391,11 @@ program test_program_drg;
 
       stop_pwm();
       // Still dwelling; counted silently here, without the ERROR spam.
-      enable_drg_model(1, 0, DRG_DWELL);
-      program_pwm(BAD_P, BAD_W);
+      enable_drg_model(
+        .enable(1),
+        .check_completion(0),
+        .shape(DRG_DWELL));
+      program_pwm(.p(BAD_P), .w(BAD_W));
 
       // Re-arm counting without the logger noise by sampling the counter
       // ourselves over a fixed window.
@@ -1350,8 +1443,11 @@ program test_program_drg;
       // mid-interval.
       localparam int MIN_RETRACES = 3;
 
-      enable_drg_model(1, 0, DRG_SAWTOOTH);
-      program_pwm(SAW_P, SAW_W);
+      enable_drg_model(
+        .enable(1),
+        .check_completion(0),
+        .shape(DRG_SAWTOOTH));
+      program_pwm(.p(SAW_P), .w(SAW_W));
 
       retraces_before = drg_retrace_count;
       repeat (2 * SAW_P) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
@@ -1383,7 +1479,10 @@ program test_program_drg;
       end
 
       // Back to the baseline for the remaining tests, as at the end of TC4.
-      enable_drg_model(1, 0, DRG_DWELL);
+      enable_drg_model(
+        .enable(1),
+        .check_completion(0),
+        .shape(DRG_DWELL));
     end
   endtask
 
@@ -1414,18 +1513,21 @@ program test_program_drg;
     `INFO(("TC13: trig_out interval timing (max-period mode)"), ADI_VERBOSITY_LOW);
 
     stop_pwm();
-    ad9910.set_bst_delay(ARM_DELAY);
-    ad9910.set_monitor_max_period(MON_MAX);
+    ad9910.set_bst_delay(.delay_bst_ramp_delay(ARM_DELAY));
+    ad9910.set_monitor_max_period(.monitor_max_period(MON_MAX));
     ad9910.set_trig_out_ctrl(.trig_out_mask(6'h3 << IRQ_INTERVAL_STOP),
                              .trig_config(MON_CFG_MAX_PERIOD));
 
     for (int k = 0; k < 3; k++) begin
-      ad9910.set_trig_start_interval(start_match[k]);
-      ad9910.set_trig_stop_interval(stop_match[k]);
+      ad9910.set_trig_start_interval(.trig_start_interval(start_match[k]));
+      ad9910.set_trig_stop_interval(.trig_stop_interval(stop_match[k]));
       // A start event (re-)arms the counter; restarting the PWM produces one.
-      program_pwm(2000, 1000);
+      program_pwm(.p(2000), .w(1000));
 
-      measure_trig_pulses(2, 60, offs);
+      measure_trig_pulses(
+        .n_pulses(2),
+        .timeout_us(60),
+        .offsets(offs));
       spacing = offs[1] - offs[0];
       if (spacing == (start_match[k] - stop_match[k])) begin
         `INFO(("  start=%0d stop=%0d -> spacing %0d - PASSED",
@@ -1441,10 +1543,10 @@ program test_program_drg;
     // A match value of zero disables that pulse.
     begin
       int unsigned n_pulses;
-      ad9910.set_trig_start_interval(32'd0);
-      ad9910.set_trig_stop_interval(32'd0);
-      program_pwm(2000, 1000);
-      count_trig_pulses(4000, n_pulses);
+      ad9910.set_trig_start_interval(.trig_start_interval(32'd0));
+      ad9910.set_trig_stop_interval(.trig_stop_interval(32'd0));
+      program_pwm(.p(2000), .w(1000));
+      count_trig_pulses(.window_cyc(4000), .count(n_pulses));
       if (n_pulses == 0) begin
         `INFO(("  match=0 disables both pulses - PASSED"), ADI_VERBOSITY_LOW);
       end else begin
@@ -1454,8 +1556,8 @@ program test_program_drg;
     end
 
     ad9910.set_trig_out_ctrl(.trig_out_mask(6'd0), .trig_config(2'd0));
-    ad9910.set_monitor_max_period(32'd0);
-    ad9910.set_bst_delay(32'd0);
+    ad9910.set_monitor_max_period(.monitor_max_period(32'd0));
+    ad9910.set_bst_delay(.delay_bst_ramp_delay(32'd0));
   endtask
 
   // ----------------------------------------
@@ -1482,29 +1584,29 @@ program test_program_drg;
     `INFO(("TC14: Interval monitor source selection"), ADI_VERBOSITY_LOW);
 
     stop_pwm();
-    ad9910.set_bst_delay(ARM_DELAY);
-    ad9910.set_monitor_max_period(MON_MAX);
-    ad9910.set_trig_start_interval(32'd50);
-    ad9910.set_trig_stop_interval(32'd0);      // start pulse only
-    ad9910.set_ramp_bursts(BURSTS);
-    ad9910.set_burst_delay(2 * PWM_P);
+    ad9910.set_bst_delay(.delay_bst_ramp_delay(ARM_DELAY));
+    ad9910.set_monitor_max_period(.monitor_max_period(MON_MAX));
+    ad9910.set_trig_start_interval(.trig_start_interval(32'd50));
+    ad9910.set_trig_stop_interval(.trig_stop_interval(32'd0));      // start pulse only
+    ad9910.set_ramp_bursts(.ramp_bursts(BURSTS));
+    ad9910.set_burst_delay(.burst_delay(2 * PWM_P));
 
     ad9910.set_trig_out_ctrl(.trig_out_mask(6'h3 << IRQ_INTERVAL_STOP),
                              .trig_config(MON_CFG_PERIOD));
-    program_pwm(PWM_P, PWM_P / 2);
-    count_trig_pulses(OBS_CYC, n_period_mode);
+    program_pwm(.p(PWM_P), .w(PWM_P / 2));
+    count_trig_pulses(.window_cyc(OBS_CYC), .count(n_period_mode));
     stop_pwm();
 
     ad9910.set_trig_out_ctrl(.trig_out_mask(6'h3 << IRQ_INTERVAL_STOP),
                              .trig_config(MON_CFG_BURST_DLY));
-    program_pwm(PWM_P, PWM_P / 2);
-    count_trig_pulses(OBS_CYC, n_burst_mode);
+    program_pwm(.p(PWM_P), .w(PWM_P / 2));
+    count_trig_pulses(.window_cyc(OBS_CYC), .count(n_burst_mode));
     stop_pwm();
 
     ad9910.set_trig_out_ctrl(.trig_out_mask(6'h3 << IRQ_INTERVAL_STOP),
                              .trig_config(MON_CFG_MAX_PERIOD));
-    program_pwm(PWM_P, PWM_P / 2);
-    count_trig_pulses(OBS_CYC, n_max_mode);
+    program_pwm(.p(PWM_P), .w(PWM_P / 2));
+    count_trig_pulses(.window_cyc(OBS_CYC), .count(n_max_mode));
     stop_pwm();
 
     `INFO(("  pulses over %0d sync_clk cycles: period=%0d burst=%0d max_period=%0d",
@@ -1538,10 +1640,10 @@ program test_program_drg;
     end
 
     ad9910.set_trig_out_ctrl(.trig_out_mask(6'd0), .trig_config(2'd0));
-    ad9910.set_monitor_max_period(32'd0);
-    ad9910.set_trig_start_interval(32'd0);
-    ad9910.set_ramp_bursts(32'd0);
-    ad9910.set_burst_delay(32'd0);
+    ad9910.set_monitor_max_period(.monitor_max_period(32'd0));
+    ad9910.set_trig_start_interval(.trig_start_interval(32'd0));
+    ad9910.set_ramp_bursts(.ramp_bursts(32'd0));
+    ad9910.set_burst_delay(.burst_delay(32'd0));
   endtask
 
   // ----------------------------------------
@@ -1552,17 +1654,17 @@ program test_program_drg;
     `INFO(("TC15: IRQ mask / table / W1C"), ADI_VERBOSITY_LOW);
 
     stop_pwm();
-    ad9910.set_irq_mask(32'd0);
+    ad9910.set_irq_mask(.irq_mask(32'd0));
     // The clear reaches the sync domain through the control CDC and
     // up_irq_clear stays asserted until that transfer completes, so give it
     // time to land before generating the event it must not swallow.
-    ad9910.set_irq_table(32'h3f);
+    ad9910.set_irq_table(.irq_table(32'h3f));
     wait_irq_clear_xfer();
 
     // ram_swp_ovr is a plain input, the simplest source to drive.
-    ram_swp_ovr_vif.set_io(1'b1);
+    ram_swp_ovr_vif.set_io(.o(1'b1));
     repeat (50) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-    ram_swp_ovr_vif.set_io(1'b0);
+    ram_swp_ovr_vif.set_io(.o(1'b0));
     wait_sync_to_up_status();
 
     if (get_ad9910_irq() === 1'b0) begin
@@ -1572,7 +1674,7 @@ program test_program_drg;
       `ERROR(("  IRQ_MASK=0 but irq=%b", get_ad9910_irq()));
     end
 
-    ad9910.get_irq_table(read_data);
+    ad9910.get_irq_table(.irq_table(read_data));
     if (read_data[IRQ_RAM_SWP_OVR]) begin
       `INFO(("  IRQ_TABLE latched ram_swp_ovr (0x%02x) - PASSED", read_data),
             ADI_VERBOSITY_LOW);
@@ -1581,7 +1683,7 @@ program test_program_drg;
     end
 
     // Unmasking an already-latched source must drive irq.
-    ad9910.set_irq_mask(32'h1 << IRQ_RAM_SWP_OVR);
+    ad9910.set_irq_mask(.irq_mask(32'h1 << IRQ_RAM_SWP_OVR));
     wait_up_to_sync_xfer();
     if (get_ad9910_irq() === 1'b1) begin
       `INFO(("  Unmasking a latched source asserts irq - PASSED"), ADI_VERBOSITY_LOW);
@@ -1592,10 +1694,10 @@ program test_program_drg;
     // W1C clears the latch. The source is no longer asserting, so the bit
     // must stay clear - a still-active level source would immediately
     // re-latch.
-    ad9910.set_irq_table(32'h1 << IRQ_RAM_SWP_OVR);
+    ad9910.set_irq_table(.irq_table(32'h1 << IRQ_RAM_SWP_OVR));
     wait_irq_clear_xfer();
     wait_sync_to_up_status();
-    ad9910.get_irq_table(read_data);
+    ad9910.get_irq_table(.irq_table(read_data));
     if (!read_data[IRQ_RAM_SWP_OVR] && get_ad9910_irq() === 1'b0) begin
       `INFO(("  W1C cleared the latch and deasserted irq - PASSED"), ADI_VERBOSITY_LOW);
     end else begin
@@ -1603,12 +1705,12 @@ program test_program_drg;
     end
 
     // bursts_complete reaches the table through the ramp machinery.
-    ad9910.set_irq_mask(32'h1 << IRQ_BURSTS);
-    ad9910.set_irq_table(32'h3f);
+    ad9910.set_irq_mask(.irq_mask(32'h1 << IRQ_BURSTS));
+    ad9910.set_irq_table(.irq_table(32'h3f));
     wait_irq_clear_xfer();
-    ad9910.set_ramp_bursts(32'd2);
-    ad9910.set_burst_delay(2 * PWM_PERIOD);
-    program_pwm(PWM_PERIOD, PWM_WIDTH);
+    ad9910.set_ramp_bursts(.ramp_bursts(32'd2));
+    ad9910.set_burst_delay(.burst_delay(2 * PWM_PERIOD));
+    program_pwm(.p(PWM_PERIOD), .w(PWM_WIDTH));
 
     // White-box cross-check alongside the black-box register read, so a
     // failure says which half broke: the pulse never being generated, or the
@@ -1643,7 +1745,7 @@ program test_program_drg;
           bc_pulses++;
         end
       end
-      ad9910.get_irq_table(read_data);
+      ad9910.get_irq_table(.irq_table(read_data));
       // end_period should track drctl_rises one-for-one. If drctl moves
       // while end_period stays zero, the hierarchical probe is at fault
       // rather than the DUT.
@@ -1669,12 +1771,12 @@ program test_program_drg;
     // check would otherwise be satisfied by the setup itself rather than by
     // the ramp - the model asserts drover the moment it is enabled, since it
     // starts sitting on the lower limit.
-    ad9910.set_irq_mask(32'h1 << IRQ_DROVER);
-    program_pwm(PWM_PERIOD, PWM_PERIOD / 2);
+    ad9910.set_irq_mask(.irq_mask(32'h1 << IRQ_DROVER));
+    program_pwm(.p(PWM_PERIOD), .w(PWM_PERIOD / 2));
     repeat (PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-    ad9910.set_irq_table(32'h3f);
+    ad9910.set_irq_table(.irq_table(32'h3f));
     repeat (3 * PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-    ad9910.get_irq_table(read_data);
+    ad9910.get_irq_table(.irq_table(read_data));
     if (read_data[IRQ_DROVER]) begin
       `INFO(("  drover latched in IRQ_TABLE - PASSED"), ADI_VERBOSITY_LOW);
     end else begin
@@ -1682,10 +1784,10 @@ program test_program_drg;
     end
 
     stop_pwm();
-    ad9910.set_irq_mask(32'd0);
-    ad9910.set_irq_table(32'h3f);
-    ad9910.set_ramp_bursts(32'd0);
-    ad9910.set_burst_delay(32'd0);
+    ad9910.set_irq_mask(.irq_mask(32'd0));
+    ad9910.set_irq_table(.irq_table(32'h3f));
+    ad9910.set_ramp_bursts(.ramp_bursts(32'd0));
+    ad9910.set_burst_delay(.burst_delay(32'd0));
   endtask
 
   // ----------------------------------------
@@ -1709,7 +1811,7 @@ program test_program_drg;
 
     // The regmap records the IP default (0); this BD sets MEASURE_CLKS_EN=1, so
     // the expectation belongs here rather than in the reset value.
-    ad9910.get_config(measure_clks_en);
+    ad9910.get_config(.measure_clks_en(measure_clks_en));
     if (!measure_clks_en) begin
       `ERROR(("  CONFIG.MEASURE_CLKS_EN = 0, expected 1: the clock monitors are not generated"));
       return;
@@ -1717,10 +1819,10 @@ program test_program_drg;
 
     wait (up_clk_since_reset >= 2 * (CLK_MON_WINDOW_UP_CLK + CLK_MON_HANDSHAKE_UP_CLK));
 
-    ad9910.get_sync_clk_cnt(sync_cnt);
-    ad9910.get_pd_clk_count(pd_cnt);
-    check_clk_count("SYNC_CLK_CNT", sync_cnt);
-    check_clk_count("PD_CLK_COUNT", pd_cnt);
+    ad9910.get_sync_clk_cnt(.sync_clk_count(sync_cnt));
+    ad9910.get_pd_clk_count(.pd_clk_count(pd_cnt));
+    check_clk_count(.reg_name("SYNC_CLK_CNT"), .count(sync_cnt));
+    check_clk_count(.reg_name("PD_CLK_COUNT"), .count(pd_cnt));
   endtask
 
   function automatic void check_clk_count(input string reg_name, input logic [31:0] count);
@@ -1739,7 +1841,7 @@ program test_program_drg;
   // Main test sequence
   // --------------------------
   initial begin
-    setLoggerVerbosity(ADI_VERBOSITY_NONE);
+    setLoggerVerbosity(.value(ADI_VERBOSITY_NONE));
 
     current_process = process::self();
     current_process_random_state = current_process.get_randstate();
@@ -1751,8 +1853,8 @@ program test_program_drg;
       drg_model();
     join_none
 
-    ext_sync_vif.set_io(1'b0);
-    ram_swp_ovr_vif.set_io(1'b0);
+    ext_sync_vif.set_io(.o(1'b0));
+    ram_swp_ovr_vif.set_io(.o(1'b0));
 
     base_env = new(
       .name("Base Environment"),
@@ -1787,7 +1889,7 @@ program test_program_drg;
     // The default 1 ms watchdog is tight for this suite: the interval-monitor
     // tests observe multi-thousand sync_clk-cycle windows. Extended via the watchdog's
     // public API rather than by editing the shared environment.
-    base_env.simulation_watchdog.update_timer(32'd3_000_000);
+    base_env.simulation_watchdog.update_timer(.timer(32'd3_000_000));
     base_env.simulation_watchdog.reset();
 
     `INFO(("==== AD9910 DRG Mode Testbench (PWM ramp controller) ===="), ADI_VERBOSITY_LOW);
@@ -1809,7 +1911,7 @@ program test_program_drg;
     // bit at a time, never IRQ_DROVER except where TC15 wants it. The
     // checker stays off so the deliberately short intervals in TC5, TC6 and
     // TC14 do not report truncations - those are the point of those tests.
-    enable_drg_model(1, 0);
+    enable_drg_model(.enable(1), .check_completion(0));
 
     simple_mode_test();
     pwm_basic_test();

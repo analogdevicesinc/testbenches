@@ -278,7 +278,7 @@ program test_program_par_if;
     quiet = tx_idle_quiet(rate);
     run   = 0;
     idle_wd = new("wait_tx_idle watchdog", TX_IDLE_TIMEOUT_NS,
-                  $sformatf("wait_tx_idle: output still active after %0d ns (rate=%0d)",
+                  $sformatf("output still active after %0d ns (rate=%0d)",
                             TX_IDLE_TIMEOUT_NS, rate));
     idle_wd.start();
     while (run < quiet) begin

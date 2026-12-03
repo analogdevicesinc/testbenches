@@ -241,7 +241,7 @@ program test_program_par_if;
   // Forked from the main block once connect_io_vips() has run.
   task automatic db_o_monitor();
     forever begin
-      @(posedge `TH.`PD_CLK_VIP.clk_out);
+      wait_pd_clk(.n(1));
       if (db_o_monitor_enabled && get_tx_enable()) begin
         captured.push_back(get_db_o());
       end
@@ -274,7 +274,7 @@ program test_program_par_if;
       .message($sformatf("fewer than %0d samples after %0d us", target, timeout_us)));
     capture_wd.start();
     while (captured.size() < target) begin
-      @(posedge `TH.`PD_CLK_VIP.clk_out);
+      wait_pd_clk(.n(1));
     end
     capture_wd.stop();
   endtask
@@ -312,7 +312,7 @@ program test_program_par_if;
       .message($sformatf("output still active after %0d ns (rate=%0d)", TX_IDLE_TIMEOUT_NS, rate)));
     idle_wd.start();
     while (run < quiet) begin
-      @(posedge `TH.`PD_CLK_VIP.clk_out);
+      wait_pd_clk(.n(1));
       run = get_tx_enable() ? 0 : (run + 1);
     end
     idle_wd.stop();
@@ -321,6 +321,14 @@ program test_program_par_if;
   // --------------------------
   // Clock-domain crossing waits
   // --------------------------
+  // pd_clk edges are waited for through an IO VIP on that clock, not through
+  // the clock VIP's path: wait_posedge_clk() waits on the same clocking block
+  // get_io() samples through, so a read that follows it returns the value
+  // sampled at that edge. Any VIP on pd_clk would do.
+  task automatic wait_pd_clk(input int unsigned n);
+    repeat (n) db_o_vif.wait_posedge_clk();
+  endtask
+
   task automatic wait_up_clk(input int unsigned n);
     repeat (n) @(posedge `TH.`SYS_CLK.clk_out);
   endtask
@@ -328,12 +336,12 @@ program test_program_par_if;
   // Wait until the last register write has taken effect in the pd_clk domain.
   task automatic wait_up_to_pd_xfer();
     wait_up_clk(.n(XFER_WINDOW_UP_CLK));
-    repeat (XFER_SYNC_D_CLK + PD_CONSUMER_PD_CLK) @(posedge `TH.`PD_CLK_VIP.clk_out);
+    wait_pd_clk(.n(XFER_SYNC_D_CLK + PD_CONSUMER_PD_CLK));
   endtask
 
   // Wait until a RESET_CTRL release has propagated into the pd_clk domain.
   task automatic wait_pd_reset_release();
-    repeat (RST_SYNC_D_CLK) @(posedge `TH.`PD_CLK_VIP.clk_out);
+    wait_pd_clk(.n(RST_SYNC_D_CLK));
   endtask
 
   // --------------------------
@@ -701,7 +709,7 @@ program test_program_par_if;
       ad9910.set_ext_trig_cfg(.ext_sync_disarm(1'b0), .ext_sync_arm(1'b1));
       wait_up_to_pd_xfer();
       ext_sync_vif.set_io(.o(1'b1)); // sync_in rising -> fire
-      repeat (EXT_SYNC_PULSE_PD_CLK) @(posedge `TH.`PD_CLK_VIP.clk_out);
+      wait_pd_clk(.n(EXT_SYNC_PULSE_PD_CLK));
       ext_sync_vif.set_io(.o(1'b0));
       // Wait for THIS trigger's word instead of a blind settle. Stronger as well
       // as shorter: it asserts every individual trigger produces exactly one

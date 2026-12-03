@@ -291,7 +291,7 @@ program test_program_drg;
     set_drover(.v(1'b1));                // parked at the lower limit
 
     forever begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
       drctl = get_drctl();
 
       if (drg_model_enabled && !get_drhold()) begin
@@ -409,7 +409,7 @@ program test_program_drg;
       .message($sformatf("fewer than %0d drctl periods after %0d us", n_periods, timeout_us)));
     measure_wd.start();
     while (got < n_periods) begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
 
       is_rise = get_drctl() && !prev;
       if (is_rise) begin
@@ -444,7 +444,7 @@ program test_program_drg;
   );
     cycles = 0;
     while ((get_drctl() !== level) && (cycles < timeout_cyc)) begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
       cycles++;
     end
   endtask
@@ -457,7 +457,7 @@ program test_program_drg;
   );
     bit ok = 1;
     for (int unsigned k = 0; k < window_cyc; k++) begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
       if (get_drctl() !== level) begin
         ok = 0;
       end
@@ -488,7 +488,7 @@ program test_program_drg;
     cyc   = 0;
     was   = get_drctl();
     while (quiet < quiet_cyc && cyc < max_cyc + quiet_cyc) begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
       cyc++;
       if (get_drctl() && !was) begin
         n++;
@@ -557,6 +557,18 @@ program test_program_drg;
   // --------------------------
   // Clock-domain crossing waits
   // --------------------------
+  // sync_clk and pd_clk edges are waited for through an IO VIP on that clock,
+  // not through the clock VIP's path: wait_posedge_clk() waits on the same
+  // clocking block get_io() samples through, so a read that follows it returns
+  // the value sampled at that edge. Any VIP on the clock would do.
+  task automatic wait_sync_clk(input int unsigned n);
+    repeat (n) drctl_vif.wait_posedge_clk();
+  endtask
+
+  task automatic wait_pd_clk(input int unsigned n);
+    repeat (n) ext_sync_vif.wait_posedge_clk();
+  endtask
+
   task automatic wait_up_clk(input int unsigned n);
     repeat (n) @(posedge `TH.`SYS_CLK.clk_out);
   endtask
@@ -564,7 +576,7 @@ program test_program_drg;
   // Wait until the last register write has taken effect in the sync_clk domain.
   task automatic wait_up_to_sync_xfer();
     wait_up_clk(.n(XFER_WINDOW_CYCLES));
-    repeat (XFER_SYNC_CYCLES + SYNC_CONSUMER_SYNC_CLK) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(XFER_SYNC_CYCLES + SYNC_CONSUMER_SYNC_CLK));
   endtask
 
   // Wait until an IRQ_TABLE write-1-to-clear has run its course. up_irq_clear
@@ -577,15 +589,15 @@ program test_program_drg;
 
   // Wait until the current sync_clk-domain IRQ state is readable in IRQ_TABLE.
   task automatic wait_sync_to_up_status();
-    repeat (IRQ_SOURCE_SYNC_CLK + XFER_WINDOW_CYCLES) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(IRQ_SOURCE_SYNC_CLK + XFER_WINDOW_CYCLES));
     wait_up_clk(.n(XFER_SYNC_CYCLES + 1));
   endtask
 
   // Wait until a RESET_CTRL release has propagated into both core domains.
   task automatic wait_core_reset_release();
     fork
-      repeat (RST_SYNC_CYCLES) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
-      repeat (RST_SYNC_CYCLES) @(posedge `TH.`PD_CLK_VIP.clk_out);
+      wait_sync_clk(.n(RST_SYNC_CYCLES));
+      wait_pd_clk(.n(RST_SYNC_CYCLES));
     join
   endtask
 
@@ -602,7 +614,7 @@ program test_program_drg;
         fork
           wait_up_clk(.n(XFER_WINDOW_CYCLES));
           forever begin
-            @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+            wait_sync_clk(.n(1));
             n++;
           end
         join_any
@@ -653,10 +665,10 @@ program test_program_drg;
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b1), .drctl_init(1'b0), .drhold(1'b0));
     // The delay plus two whole periods: end_period_d has to fire for the new
     // BST_DELAY to be latched, so the priming window must outlast a period.
-    repeat (dly + 2 * PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(dly + 2 * PWM_PERIOD));
 
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b0), .drctl_init(1'b0), .drhold(1'b0));
-    repeat (dly + 2 * PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(dly + 2 * PWM_PERIOD));
 
     ad9910.set_drg_ctrl(.drctl_toggle_en(1'b1), .drctl_init(1'b0), .drhold(1'b0));
     wait_drctl_level(
@@ -846,7 +858,7 @@ program test_program_drg;
       .message($sformatf("fewer than %0d trig_out pulses after %0d us", n_pulses, timeout_us)));
     measure_wd.start();
     while (got < n_pulses) begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
       cyc++;
       if (get_trig_out() && !prev) begin
         offsets[got] = cyc;
@@ -866,7 +878,7 @@ program test_program_drg;
     count = 0;
     prev  = get_trig_out();
     for (int unsigned k = 0; k < window_cyc; k++) begin
-      @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(1));
       if (get_trig_out() && !prev) begin
         count++;
       end
@@ -1357,7 +1369,7 @@ program test_program_drg;
       program_pwm(.p(GOOD_P), .w(GOOD_W));
 
       rises_before = drover_rise_count;
-      repeat (4 * GOOD_P) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(4 * GOOD_P));
       rises_after = drover_rise_count;
 
       `INFO(("  %0d drover rising edges over 4 periods (expect ~8)",
@@ -1405,7 +1417,7 @@ program test_program_drg;
         bad_edges        = 0;
         drctl_prev_local = get_drctl();
         for (int unsigned k = 0; k < 4 * BAD_P; k++) begin
-          @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+          wait_sync_clk(.n(1));
           if (!get_drctl() && drctl_prev_local && (drg_counter != DRG_UPPER_LIMIT)) begin
             bad_edges++;
           end
@@ -1450,7 +1462,7 @@ program test_program_drg;
       program_pwm(.p(SAW_P), .w(SAW_W));
 
       retraces_before = drg_retrace_count;
-      repeat (2 * SAW_P) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(2 * SAW_P));
       retraces_after = drg_retrace_count;
 
       if ((retraces_after - retraces_before) >= MIN_RETRACES) begin
@@ -1467,7 +1479,7 @@ program test_program_drg;
       // activity everywhere the DUT is idle.
       stop_pwm();
       retraces_before = drg_retrace_count;
-      repeat (DRG_RAMP_CYCLES + 100) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+      wait_sync_clk(.n(DRG_RAMP_CYCLES + 100));
       retraces_after = drg_retrace_count;
 
       if ((drg_counter == DRG_LOWER_LIMIT) && (retraces_after == retraces_before)) begin
@@ -1663,7 +1675,7 @@ program test_program_drg;
 
     // ram_swp_ovr is a plain input, the simplest source to drive.
     ram_swp_ovr_vif.set_io(.o(1'b1));
-    repeat (50) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(50));
     ram_swp_ovr_vif.set_io(.o(1'b0));
     wait_sync_to_up_status();
 
@@ -1729,7 +1741,7 @@ program test_program_drg;
       // at once, so a fixed window can easily contain no burst boundary at
       // all. Ten rising edges guarantee five completions at RAMP_BURSTS=2.
       while (drctl_rises < 10 && guard > 0) begin
-        @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+        wait_sync_clk(.n(1));
         guard--;
         if (get_drctl() && !drctl_was) begin
           drctl_rises++;
@@ -1773,9 +1785,9 @@ program test_program_drg;
     // starts sitting on the lower limit.
     ad9910.set_irq_mask(.irq_mask(32'h1 << IRQ_DROVER));
     program_pwm(.p(PWM_PERIOD), .w(PWM_PERIOD / 2));
-    repeat (PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(PWM_PERIOD));
     ad9910.set_irq_table(.irq_table(32'h3f));
-    repeat (3 * PWM_PERIOD) @(posedge `TH.`SYNC_CLK_VIP.clk_out);
+    wait_sync_clk(.n(3 * PWM_PERIOD));
     ad9910.get_irq_table(.irq_table(read_data));
     if (read_data[IRQ_DROVER]) begin
       `INFO(("  drover latched in IRQ_TABLE - PASSED"), ADI_VERBOSITY_LOW);

@@ -1,6 +1,6 @@
 ####################################################################################
 ####################################################################################
-## Copyright (C) 2018-2025 Analog Devices, Inc.
+## Copyright (C) 2018-2026 Analog Devices, Inc.
 ####################################################################################
 ####################################################################################
 
@@ -56,10 +56,10 @@ include $(ADI_TB_DIR)/scripts/project-sim.mk
 # usage :
 #
 # run specific test on a specific configuration in gui mode
-# 	make CFG=<configuration_name> TST=<test_name> MODE=gui
+#   make CFG=<configuration_name> TST=<test_name> MODE=gui
 #
 # run all test from a configuration
-# 	make <configuration_name>
+#   make <configuration_name>
 
 ####################################################################################
 ####################################################################################

@@ -51,6 +51,9 @@ import adi_regmap_adc_pkg::*;
 import `PKGIFY(test_harness, mng_axi_vip)::*;
 import `PKGIFY(test_harness, ddr_axi_vip)::*;
 
+parameter RX_OUT_BYTES = (`RX_JESD_F % 3 != 0) ? 8 : 12;
+parameter TX_OUT_BYTES = (`TX_JESD_F % 3 != 0) ? 8 : 12;
+
 `define PHY121 32'h44A4_0000
 `define PHY125 32'h44A5_0000
 
@@ -66,6 +69,14 @@ program test_program_64b66b;
   adi_axi_slave_mem_agent #(`AXI_VIP_PARAMS(test_harness, ddr_axi_vip)) ddr;
 
   int tmp;
+
+  bit [31:0] link_clk_freq;
+  bit [31:0] device_clk_freq;
+  bit [31:0] sysref_freq;
+  int data_path_width;
+  int tpl_data_path_width;
+  bit [31:0] lane_rate_khz = `RX_LANE_RATE*1000000;
+  longint lane_rate = lane_rate_khz*1000;
 
   initial begin
 
@@ -84,6 +95,18 @@ program test_program_64b66b;
 
     `LINK(mng, base_env, mng)
     `LINK(ddr, base_env, ddr)
+
+    // 64b/66b mode only
+    link_clk_freq = lane_rate/66;
+    data_path_width = 8;
+    tpl_data_path_width = (`RX_JESD_NP==12) ? 12 : 8;
+
+    device_clk_freq = link_clk_freq * data_path_width / tpl_data_path_width;
+    sysref_freq = link_clk_freq*data_path_width/(`RX_JESD_K*`RX_JESD_F);
+
+    `TH.`REF_CLK.inst.IF.set_clk_frq(.user_frequency(`REF_CLK_RATE*1000000));
+    `TH.`DEVICE_CLK.inst.IF.set_clk_frq(.user_frequency(device_clk_freq));
+    `TH.`SYSREF_CLK.inst.IF.set_clk_frq(.user_frequency(sysref_freq));
 
     `TH.`DEVICE_CLK.inst.IF.start_clock();
     `TH.`REF_CLK.inst.IF.start_clock();
@@ -191,11 +214,15 @@ program test_program_64b66b;
                        `SET_JESD_TX_SYSREF_CONF_SYSREF_DISABLE(0));
     //CONF0
     base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_TX_BA + GetAddrs(JESD_TX_LINK_CONF0),
-                       `SET_JESD_TX_LINK_CONF0_OCTETS_PER_FRAME('h3) |
-                       `SET_JESD_TX_LINK_CONF0_OCTETS_PER_MULTIFRAME('hff));
+                       `SET_JESD_TX_LINK_CONF0_OCTETS_PER_FRAME(`TX_JESD_F-1) |
+                       `SET_JESD_TX_LINK_CONF0_OCTETS_PER_MULTIFRAME(`TX_JESD_F*`TX_JESD_K-1));
     base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_RX_BA + GetAddrs(JESD_RX_LINK_CONF0),
-                       `SET_JESD_RX_LINK_CONF0_OCTETS_PER_FRAME('h3) |
-                       `SET_JESD_RX_LINK_CONF0_OCTETS_PER_MULTIFRAME('hff));
+                       `SET_JESD_RX_LINK_CONF0_OCTETS_PER_FRAME(`RX_JESD_F-1) |
+                       `SET_JESD_RX_LINK_CONF0_OCTETS_PER_MULTIFRAME(`RX_JESD_F*`RX_JESD_K-1));
+    base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_TX_BA+GetAddrs(JESD_TX_LINK_CONF4),
+                       `SET_JESD_TX_LINK_CONF4_TPL_BEATS_PER_MULTIFRAME((`TX_JESD_F*`TX_JESD_K)/TX_OUT_BYTES-1));
+    base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_RX_BA+GetAddrs(JESD_RX_LINK_CONF4),
+                       `SET_JESD_RX_LINK_CONF4_TPL_BEATS_PER_MULTIFRAME((`RX_JESD_F*`RX_JESD_K)/RX_OUT_BYTES-1));
 
     //CONF1
     base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_TX_BA + GetAddrs(JESD_TX_LINK_CONF1),

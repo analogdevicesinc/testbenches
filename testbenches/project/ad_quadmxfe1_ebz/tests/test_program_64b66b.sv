@@ -78,6 +78,8 @@ program test_program_64b66b;
   bit [31:0] lane_rate_khz = `RX_LANE_RATE*1000000;
   longint lane_rate = lane_rate_khz*1000;
 
+  reg timed_out;
+
   initial begin
 
     // create environment
@@ -250,7 +252,16 @@ program test_program_64b66b;
 //    base_env.mng.master_sequencer.RegWrite32(`RX_XCVR_BA+32'h0010,32'h00000001);
 //    base_env.mng.master_sequencer.RegWrite32(`TX_XCVR_BA+32'h0010,32'h00000001);
 
-    #35us;
+    // Wait until link is up
+    fork : timeout_f
+       begin
+         #200us;
+         `FATAL(("Link bringup wait Timeout"));
+         timed_out = '1;
+       end
+    join_none
+    wait(`TH.axi_mxfe_rx_jesd.rx.inst.buffer_release === 1'b1 || timed_out);
+    disable timeout_f;
 
     //Read status back
     // Check SYSREF_STATUS
@@ -260,10 +271,11 @@ program test_program_64b66b;
                             `SET_JESD_TX_SYSREF_STATUS_SYSREF_DETECTED(1));
 
     // Check if in DATA state
-    base_env.mng.master_sequencer.RegReadVerify32(`AXI_JESD_RX_BA+GetAddrs(JESD_RX_LINK_STATUS),
-                            `SET_JESD_RX_LINK_STATUS_STATUS_STATE(3));
     base_env.mng.master_sequencer.RegReadVerify32(`AXI_JESD_TX_BA+GetAddrs(JESD_TX_LINK_STATUS),
                             `SET_JESD_TX_LINK_STATUS_STATUS_STATE(3));
+    #1us;
+    base_env.mng.master_sequencer.RegReadVerify32(`AXI_JESD_RX_BA+GetAddrs(JESD_RX_LINK_STATUS),
+                            `SET_JESD_RX_LINK_STATUS_STATUS_STATE(3));
 
     //LINK DISABLE
     base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_TX_BA + GetAddrs(JESD_TX_LINK_DISABLE),
@@ -328,7 +340,16 @@ program test_program_64b66b;
     base_env.mng.master_sequencer.RegWrite32(`AXI_JESD_RX_BA + GetAddrs(JESD_RX_LINK_DISABLE),
                        `SET_JESD_RX_LINK_DISABLE_LINK_DISABLE(0));
 
-    #35us;
+    // Wait until link is up
+    fork : timeout_f2
+       begin
+         #200us;
+         `FATAL(("Link bringup wait Timeout"));
+         timed_out = '1;
+       end
+    join_none
+    wait(`TH.axi_mxfe_rx_jesd.rx.inst.buffer_release === 1'b1 || timed_out);
+    disable timeout_f2;
 
     //Read status back
     // Check SYSREF_STATUS
@@ -339,10 +360,11 @@ program test_program_64b66b;
     #1us;
 
     // Check if in DATA state
-    base_env.mng.master_sequencer.RegReadVerify32(`AXI_JESD_RX_BA+GetAddrs(JESD_RX_LINK_STATUS),
-                            `SET_JESD_RX_LINK_STATUS_STATUS_STATE(3));
     base_env.mng.master_sequencer.RegReadVerify32(`AXI_JESD_TX_BA+GetAddrs(JESD_TX_LINK_STATUS),
                             `SET_JESD_TX_LINK_STATUS_STATUS_STATE(3));
+    #1us;
+    base_env.mng.master_sequencer.RegReadVerify32(`AXI_JESD_RX_BA+GetAddrs(JESD_RX_LINK_STATUS),
+                            `SET_JESD_RX_LINK_STATUS_STATUS_STATE(3));
     #2us;
 
     base_env.stop();

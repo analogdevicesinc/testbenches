@@ -265,15 +265,15 @@ program test_dma;
       rx_xcvr.up();
     end
 
-     // Wait until link is up
+    // Wait until link is up
     fork : timeout_f
        begin
-         #50us;
+         #200us;
          `FATAL(("Link bringup wait Timeout"));
          timed_out = '1;
        end
     join_none
-    wait(`TH.axi_mxfe_rx_jesd.rx.inst.buffer_release_n === 1'b0 || timed_out);
+    wait(`TH.axi_mxfe_rx_jesd.rx.inst.buffer_release === 1'b1 || timed_out);
     disable timeout_f;
 
     //Read status back

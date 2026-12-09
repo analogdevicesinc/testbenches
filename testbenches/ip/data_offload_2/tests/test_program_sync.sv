@@ -1,6 +1,6 @@
 // ***************************************************************************
 // ***************************************************************************
-// Copyright (C) 2021-2025 Analog Devices, Inc. All rights reserved.
+// Copyright (C) 2021-2026 Analog Devices, Inc. All rights reserved.
 //
 // In this HDL repository, there are many different and unique modules, consisting
 // of various HDL (Verilog or VHDL) components. The individual modules are
@@ -149,6 +149,11 @@ module test_program_sync (
     sync_ext <= 1'b0;
 
     #((`TIME_TO_WAIT)*1ns);
+
+    // Add a system reset at the end of the test, to deactivate any pending src_axis
+    // transaction. This is only a workaround for cfg5_hbm, since normally there
+    // should be no pending axis transaction when the tests finish.
+    sys_reset();
 
     env.stop();
 

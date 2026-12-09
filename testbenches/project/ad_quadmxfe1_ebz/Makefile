@@ -1,6 +1,6 @@
 ####################################################################################
 ####################################################################################
-## Copyright (C) 2018-2025 Analog Devices, Inc.
+## Copyright (C) 2018-2026 Analog Devices, Inc.
 ####################################################################################
 ####################################################################################
 
@@ -43,17 +43,23 @@ CFG_FILES := $(notdir $(wildcard cfgs/cfg*.tcl))
 
 # List of tests and configuration combinations that has to be run
 # Format is: <configuration>:<test name>
-TESTS := $(foreach cfg, $(basename $(CFG_FILES)), $(addprefix $(cfg):, $(TP)))
+# Tests with "64b66b" in their name are only run on configurations with "64b66b"
+# in their name. All other tests are run on every configuration.
+CFG_64B66B := $(foreach cfg, $(basename $(CFG_FILES)), $(if $(findstring 64b66b, $(cfg)), $(cfg)))
+TP_64B66B := $(foreach tp, $(TP), $(if $(findstring 64b66b, $(tp)), $(tp)))
+TP_COMMON := $(filter-out $(TP_64B66B), $(TP))
+TESTS := $(foreach cfg, $(basename $(CFG_FILES)), $(addprefix $(cfg):, $(TP_COMMON)))
+TESTS += $(foreach cfg, $(CFG_64B66B), $(addprefix $(cfg):, $(TP_64B66B)))
 
 include $(ADI_TB_DIR)/scripts/project-sim.mk
 
 # usage :
 #
 # run specific test on a specific configuration in gui mode
-# 	make CFG=<configuration_name> TST=<test_name> MODE=gui
+#   make CFG=<configuration_name> TST=<test_name> MODE=gui
 #
 # run all test from a configuration
-# 	make <configuration_name>
+#   make <configuration_name>
 
 ####################################################################################
 ####################################################################################

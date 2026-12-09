@@ -1,6 +1,6 @@
 // ***************************************************************************
 // ***************************************************************************
-// Copyright (C) 2021 Analog Devices, Inc. All rights reserved.
+// Copyright (C) 2021-2026 Analog Devices, Inc. All rights reserved.
 //
 // In this HDL repository, there are many different and unique modules, consisting
 // of various HDL (Verilog or VHDL) components. The individual modules are
@@ -33,7 +33,6 @@
 // ***************************************************************************
 // ***************************************************************************
 
-
 `include "utils.svh"
 
 package environment_pkg;
@@ -58,11 +57,9 @@ package environment_pkg;
     `AGENT(test_harness, src_axis, mst_t) src_axis_agent;
     `AGENT(test_harness, dst_axis, slv_t) dst_axis_agent;
 
-    m_axi_sequencer  #(`AGENT(test_harness, mng_axi, mst_t)) mng;
-    m_axis_sequencer #(`AGENT(test_harness, src_axis, mst_t),
-                       `AXIS_VIP_PARAMS(test_harness, src_axis)
-                      ) src_axis_seq;
-    s_axis_sequencer #(`AGENT(test_harness, dst_axis, slv_t)) dst_axis_seq;
+    m_axi_sequencer  #(`AXI_VIP_PARAMS(test_harness, mng_axi)) mng;
+    m_axis_sequencer #(`AXIS_VIP_PARAMS(test_harness, src_axis)) src_axis_seq;
+    s_axis_sequencer #(`AXIS_VIP_PARAMS(test_harness, dst_axis)) dst_axis_seq;
 
     do_scoreboard scoreboard;
 
@@ -70,9 +67,9 @@ package environment_pkg;
     // Constructor
     //============================================================================
     function new (
-      virtual interface axi_vip_if #(`AXI_VIP_IF_PARAMS(test_harness, mng_axi)) mng_vip_if,
-      virtual interface axi4stream_vip_if #(`AXIS_VIP_IF_PARAMS(test_harness, src_axis)) src_axis_vip_if,
-      virtual interface axi4stream_vip_if #(`AXIS_VIP_IF_PARAMS(test_harness, dst_axis)) dst_axis_vip_if
+      virtual interface axi_vip_if #(`AXI_VIP_PARAMS(test_harness, mng_axi)) mng_vip_if,
+      virtual interface axi4stream_vip_if #(`AXIS_VIP_IF_PARAMS(test_harness_src_axis_0)) src_axis_vip_if,
+      virtual interface axi4stream_vip_if #(`AXIS_VIP_IF_PARAMS(test_harness_dst_axis_0)) dst_axis_vip_if
     );
 
       // creating the agents
@@ -81,9 +78,9 @@ package environment_pkg;
       dst_axis_agent = new("Destination AXI Stream Agent", dst_axis_vip_if);
 
       // create sequencers
-      mng = new("AXI Manager Sequencer", mng_agent);
-      src_axis_seq = new("Source AXI Stream Sequencer", src_axis_agent);
-      dst_axis_seq = new("Destination AXI Stream Sequencer", dst_axis_agent);
+      mng = new("AXI Manager Sequencer", mng_agent.wr_driver, mng_agent.rd_driver);
+      src_axis_seq = new("Source AXI Stream Sequencer", src_axis_agent.driver);
+      dst_axis_seq = new("Destination AXI Stream Sequencer", dst_axis_agent.driver);
 
       scoreboard = new("do_scoreboard");
 
@@ -117,8 +114,9 @@ package environment_pkg;
     task test();
       fork
 
-        src_axis_seq.run();
-        dst_axis_seq.run();
+        // No need to call start() for src_axis_seq, since tests/test_program.sv
+        // and test/test_program_sync.sv already call it.
+        dst_axis_seq.start();
 
         scoreboard.run();
 

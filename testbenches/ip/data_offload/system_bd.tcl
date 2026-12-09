@@ -1,37 +1,36 @@
-# ***************************************************************************
-# ***************************************************************************
-# Copyright (C) 2022 Analog Devices, Inc. All rights reserved.
-#
-# In this HDL repository, there are many different and unique modules, consisting
-# of various HDL (Verilog or VHDL) components. The individual modules are
-# developed independently, and may be accompanied by separate and unique license
-# terms.
-#
-# The user should read each of these license terms, and understand the
-# freedoms and responsibilities that he or she has by using this source/core.
-#
-# This core is distributed in the hope that it will be useful, but WITHOUT ANY
-# WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-# A PARTICULAR PURPOSE.
-#
-# Redistribution and use of source or resulting binaries, with or without modification
-# of this file, are permitted under one of the following two license terms:
-#
-#   1. The GNU General Public License version 2 as published by the
-#      Free Software Foundation, which can be found in the top level directory
-#      of this repository (LICENSE_GPL2), and also online at:
-#      <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>
-#
-# OR
-#
-#   2. An ADI specific BSD license, which can be found in the top level directory
-#      of this repository (LICENSE_ADIBSD), and also on-line at:
-#      https://github.com/analogdevicesinc/hdl/blob/main/LICENSE_ADIBSD
-#      This will allow to generate bit files and not release the source code,
-#      as long as it attaches to an ADI device.
-#
-# ***************************************************************************
-# ***************************************************************************
+###############################################################################
+## Copyright (C) 2022-2026 Analog Devices, Inc. All rights reserved.
+## Short identifier: ADIBSD
+##
+## Redistribution and use in source and binary forms, with or without modification,
+## are permitted provided that the following conditions are met:
+##     - Redistributions of source code must retain the above copyright
+##       notice, this list of conditions and the following disclaimer.
+##     - Redistributions in binary form must reproduce the above copyright
+##       notice, this list of conditions and the following disclaimer in
+##       the documentation and/or other materials provided with the
+##       distribution.
+##     - Neither the name of Analog Devices, Inc. nor the names of its
+##       contributors may be used to endorse or promote products derived
+##       from this software without specific prior written permission.
+##     - The use of this software may or may not infringe the patent rights
+##       of one or more patent holders. This license does not release you
+##       from the requirement that you obtain separate licenses from these
+##       patent holders to use this software.
+##     - Use of the software either in source or binary form, must be run
+##       on or directly connected to an Analog Devices Inc. component.
+##
+## THIS SOFTWARE IS PROVIDED BY ANALOG DEVICES "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+## INCLUDING, BUT NOT LIMITED TO, NON-INFRINGEMENT, MERCHANTABILITY AND FITNESS FOR A
+## PARTICULAR PURPOSE ARE DISCLAIMED.
+##
+## IN NO EVENT SHALL ANALOG DEVICES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+## EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, INTELLECTUAL PROPERTY
+## RIGHTS, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+## BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+## STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
+## THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+###############################################################################
 
 global ad_project_params
 
@@ -47,12 +46,18 @@ set adc_offload_mem_type $ad_project_params(ADC_OFFLOAD_MEM_TYPE)
 set adc_offload_size $ad_project_params(ADC_OFFLOAD_SIZE)
 set adc_offload_src_dwidth $ad_project_params(ADC_OFFLOAD_SRC_DWIDTH)
 set adc_offload_dst_dwidth $ad_project_params(ADC_OFFLOAD_DST_DWIDTH)
+set adc_offload_wr_data_registered $ad_project_params(ADC_OFFLOAD_WR_DATA_REGISTERED)
+set adc_offload_rd_data_registered $ad_project_params(ADC_OFFLOAD_RD_DATA_REGISTERED)
+set adc_offload_rd_fifo_addr_width $ad_project_params(ADC_OFFLOAD_RD_FIFO_ADDR_WIDTH)
 
 set dac_path_type $ad_project_params(DAC_PATH_TYPE)
 set dac_offload_mem_type $ad_project_params(DAC_OFFLOAD_MEM_TYPE)
 set dac_offload_size $ad_project_params(DAC_OFFLOAD_SIZE)
 set dac_offload_src_dwidth $ad_project_params(DAC_OFFLOAD_SRC_DWIDTH)
 set dac_offload_dst_dwidth $ad_project_params(DAC_OFFLOAD_DST_DWIDTH)
+set dac_offload_wr_data_registered $ad_project_params(DAC_OFFLOAD_WR_DATA_REGISTERED)
+set dac_offload_rd_data_registered $ad_project_params(DAC_OFFLOAD_RD_DATA_REGISTERED)
+set dac_offload_rd_fifo_addr_width $ad_project_params(DAC_OFFLOAD_RD_FIFO_ADDR_WIDTH)
 
 set plddr_offload_data_width $ad_project_params(PLDDR_OFFLOAD_DATA_WIDTH)
 
@@ -99,6 +104,10 @@ ad_data_offload_create RX_DUT \
                         $adc_offload_dst_dwidth \
                         $plddr_offload_data_width
 
+ad_ip_parameter RX_DUT/storage_unit CONFIG.WR_DATA_REGISTERED $adc_offload_wr_data_registered
+ad_ip_parameter RX_DUT/storage_unit CONFIG.RD_DATA_REGISTERED $adc_offload_rd_data_registered
+ad_ip_parameter RX_DUT/storage_unit CONFIG.RD_FIFO_ADDRESS_WIDTH $adc_offload_rd_fifo_addr_width
+
 ad_data_offload_create TX_DUT \
                         1 \
                         $dac_offload_mem_type \
@@ -106,6 +115,10 @@ ad_data_offload_create TX_DUT \
                         $dac_offload_src_dwidth \
                         $dac_offload_dst_dwidth \
                         $plddr_offload_data_width
+
+ad_ip_parameter TX_DUT/storage_unit CONFIG.WR_DATA_REGISTERED $dac_offload_wr_data_registered
+ad_ip_parameter TX_DUT/storage_unit CONFIG.RD_DATA_REGISTERED $dac_offload_rd_data_registered
+ad_ip_parameter TX_DUT/storage_unit CONFIG.RD_FIFO_ADDRESS_WIDTH $dac_offload_rd_fifo_addr_width
 
 set RX_DMAC_BA 0x50040000
 ad_cpu_interconnect $RX_DMAC_BA i_rx_dmac

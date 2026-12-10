@@ -309,6 +309,7 @@ instances:
    conversions before it configures and starts the DMAs. The first packed word
    that ``util_cpack2`` outputs after the channels are enabled is zero, so the
    DMAs only start capturing after that word has been output.
+
 * Verify the data captured in DDR from each ADC against the expected values
 * Perform CRC verification on each channel
 * Reset the ADC models before the next test case

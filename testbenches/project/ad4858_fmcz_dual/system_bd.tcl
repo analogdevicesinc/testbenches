@@ -59,28 +59,14 @@ ad_ip_parameter axi_ad4858_1 CONFIG.IODELAY_CTRL 0
 ad_ip_parameter axi_ad4858_0 CONFIG.IODELAY_ENABLE 0
 ad_ip_parameter axi_ad4858_1 CONFIG.IODELAY_ENABLE 0
 
-# ADC clock VIP - bypasses the MMCM in simulation to avoid long lock delay
-ad_ip_instance clk_vip adc_clk_vip [list \
-  INTERFACE_MODE {MASTER} \
-  FREQ_HZ 100000000 \
-]
-adi_sim_add_define "ADC_CLK=adc_clk_vip"
-disconnect_bd_net [get_bd_nets adc_clk] [get_bd_pins adc_clkgen/clk_0]
-ad_connect adc_clk adc_clk_vip/clk_out
+# NSSI: ADC 1 data is sampled with fast_clk, so the framing of the iserdes
+# depends on the phase between fast_clk and adc_clk. Shift fast_clk by 180 degrees.
+if {$LVDS_CMOS_N == 1 && $SSI_N == 0} {
+  ad_ip_parameter adc_clkgen CONFIG.CLK1_PHASE 180
+}
 
 create_bd_port -dir O adc_clk_out
-ad_connect adc_clk_out adc_clk_vip/clk_out
-
-if {$LVDS_CMOS_N == 1} {
-  # LVDS also uses a fast clock from the MMCM second output - bypass it too
-  ad_ip_instance clk_vip adc_fast_clk_vip [list \
-    INTERFACE_MODE {MASTER} \
-    FREQ_HZ 200000000 \
-  ]
-  adi_sim_add_define "ADC_FAST_CLK=adc_fast_clk_vip"
-  disconnect_bd_net [get_bd_nets adc_fast_clk] [get_bd_pins adc_clkgen/clk_1]
-  ad_connect adc_fast_clk adc_fast_clk_vip/clk_out
-}
+ad_connect adc_clk_out adc_clk
 
 # AXI address map for ADC 0
 set BA_AD4858_0 0x43C00000

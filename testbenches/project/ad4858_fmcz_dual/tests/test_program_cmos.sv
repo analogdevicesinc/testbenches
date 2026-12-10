@@ -257,7 +257,6 @@ program test_program_cmos (
       .base_address(`AD4858_ADC_CLKGEN_BA));
 
     `TH.`SYS_200M_CLK.inst.IF.start_clock();
-    `TH.`ADC_CLK.inst.IF.start_clock();
 
     base_env.start();
     base_env.sys_reset();
@@ -324,7 +323,6 @@ program test_program_cmos (
     base_env.stop();
 
     `TH.`SYS_200M_CLK.inst.IF.stop_clock();
-    `TH.`ADC_CLK.inst.IF.stop_clock();
 
     `INFO(("Test bench done!"), ADI_VERBOSITY_NONE);
     $finish();

@@ -258,8 +258,6 @@ program test_program_lvds (
       .base_address(`AD4858_ADC_CLKGEN_BA));
 
     `TH.`SYS_200M_CLK.inst.IF.start_clock();
-    `TH.`ADC_CLK.inst.IF.start_clock();
-    `TH.`ADC_FAST_CLK.inst.IF.start_clock();
 
     base_env.start();
     base_env.sys_reset();
@@ -331,8 +329,6 @@ program test_program_lvds (
     base_env.stop();
 
     `TH.`SYS_200M_CLK.inst.IF.stop_clock();
-    `TH.`ADC_CLK.inst.IF.stop_clock();
-    `TH.`ADC_FAST_CLK.inst.IF.stop_clock();
 
     `INFO(("Test bench done!"), ADI_VERBOSITY_NONE);
     $finish();
@@ -837,17 +833,18 @@ program test_program_lvds (
     end
   end
 
-  // scko follows scki after 1.25 ns (transport delay), i.e. in the middle of the
-  // 2.5 ns sdo bit. Replaces the IDELAYE3 margin, which is bypassed in simulation.
+  // scko follows scki after 0.625 ns (transport delay), i.e. in the middle of the
+  // 1.25 ns sdo bit (DDR on the 400 MHz fast clock). Replaces the IDELAYE3
+  // margin, which is bypassed in simulation.
   initial forever begin
     @(adc_0_scki_p_tp);
     if (adc_0_scki_p_tp === 1'b0 || adc_0_scki_p_tp === 1'b1)
-      scki_p_d2_0 <= #1.25 adc_0_scki_p_tp;
+      scki_p_d2_0 <= #0.625 adc_0_scki_p_tp;
   end
   initial forever begin
     @(adc_0_scki_n_tp);
     if (adc_0_scki_n_tp === 1'b0 || adc_0_scki_n_tp === 1'b1)
-      scki_n_d2_0 <= #1.25 adc_0_scki_n_tp;
+      scki_n_d2_0 <= #0.625 adc_0_scki_n_tp;
   end
 
   // ADC 1 LVDS shift register model: one bit per scki edge. Triggered on the
@@ -872,17 +869,18 @@ program test_program_lvds (
     end
   end
 
-  // scko follows scki after 1.25 ns (transport delay), i.e. in the middle of the
-  // 2.5 ns sdo bit. Replaces the IDELAYE3 margin, which is bypassed in simulation.
+  // scko follows scki after 0.625 ns (transport delay), i.e. in the middle of the
+  // 1.25 ns sdo bit (DDR on the 400 MHz fast clock). Replaces the IDELAYE3
+  // margin, which is bypassed in simulation.
   initial forever begin
     @(adc_1_scki_p_tp);
     if (adc_1_scki_p_tp === 1'b0 || adc_1_scki_p_tp === 1'b1)
-      scki_p_d2_1 <= #1.25 adc_1_scki_p_tp;
+      scki_p_d2_1 <= #0.625 adc_1_scki_p_tp;
   end
   initial forever begin
     @(adc_1_scki_n_tp);
     if (adc_1_scki_n_tp === 1'b0 || adc_1_scki_n_tp === 1'b1)
-      scki_n_d2_1 <= #1.25 adc_1_scki_n_tp;
+      scki_n_d2_1 <= #0.625 adc_1_scki_n_tp;
   end
 
   assign ch_index_lane_0 = (0 + ring_buffer_index_0) == MAXC_INDEX ? 0 :
@@ -907,9 +905,9 @@ program test_program_lvds (
     assign adc_1_sdo_n_tp  = ~db_i_shift_1;
   end else begin : g_adc_1_nssi
     // No echo clock on ADC 1: delay sdo so it does not change on the fast_clk
-    // edge that samples it (half of the 2.5 ns bit period)
-    assign #1.25 adc_1_sdo_p_tp  = db_i_shift_1;
-    assign #1.25 adc_1_sdo_n_tp  = ~db_i_shift_1;
+    // edge that samples it (half of the 1.25 ns bit period)
+    assign #0.625 adc_1_sdo_p_tp  = db_i_shift_1;
+    assign #0.625 adc_1_sdo_n_tp  = ~db_i_shift_1;
   end
   assign adc_1_scko_p_tp = scki_p_d2_1;
   assign adc_1_scko_n_tp = scki_n_d2_1;

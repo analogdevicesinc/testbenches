@@ -175,7 +175,7 @@ program test_program_cmos (
   } test_case_t;
 
   test_case_t current_tc;
-  adi_fifo #(test_case_t) all_tests = new("all_tests", 0);
+  adi_fifo #(test_case_t) all_tests;
 
   process current_process;
   string current_process_random_state;
@@ -277,6 +277,8 @@ program test_program_cmos (
       `define HAS_TEST_PARAMS
     `endif
 
+    all_tests = new(.name("all_tests"), .depth(0));
+
     base_env.simulation_watchdog.start();
     `ifdef HAS_TEST_PARAMS
       current_tc.packet_format = `PACKET_FORMAT;
@@ -293,7 +295,10 @@ program test_program_cmos (
             // fires on every OS sub-conversion, resetting the channel index
             // tracking before the CRC packet can be captured.
             if (crc == 1 && os == 1) continue;
-            void'(all_tests.push('{packet_format: pf[1:0], crc_en: crc[0], os_en: os[0]}));
+            if (!all_tests.push('{packet_format: pf[1:0], crc_en: crc[0], os_en: os[0]})) begin
+              `ERROR(("Failed to push test case (pf=%0d, crc=%0d, os=%0d) into all_tests",
+                      pf, crc, os));
+            end
           end
         end
       end

@@ -46,6 +46,7 @@ import watchdog_pkg::*;
 import test_harness_env_pkg::*;
 import adi_axi_agent_pkg::*;
 import i3c_controller_api_pkg::*;
+import adi_datatypes_pkg::*;
 
 import `PKGIFY(test_harness, mng_axi_vip)::*;
 import `PKGIFY(test_harness, ddr_axi_vip)::*;
@@ -99,6 +100,7 @@ localparam DEVICE_PID_BCR_DCR = 64'h02ee007c0000DEAD;
 localparam I3C_CCC_RSTDAA = 32'h6;
 localparam I3C_CCC_ENTDAA = 32'h7;
 localparam I3C_CCC_DISEC  = 32'h1;
+localparam I3C_CCC_DISEC_DIRECT = 32'h81;
 localparam I3C_CCC_GETPID = 32'h8d;
 localparam I3C_CCC_GETDCR = 32'h8f;
 localparam I3C_CCC_RSTACT_BCAST  = 32'h2a;
@@ -304,6 +306,8 @@ initial begin
   priv_i3c_test();
 
   priv_i3c_multi_test();
+
+  chain_i3c_test();
 
   priv_i2c_test();
 
@@ -927,6 +931,216 @@ task priv_i3c_multi_test();
   i3c_controller.set_irq_pending(irq_pending);
 
   `INFO(("Private Multiple Transfer I3C Ended"), ADI_VERBOSITY_LOW);
+endtask
+
+// Expected word of the bus frame, a negative body means "do not check".
+typedef struct {
+  int st;
+  int body;
+} cmdw_exp_t;
+
+adi_fifo #(logic [`CMDW_HEADER_WIDTH+8:0]) cmdw_log;
+adi_fifo #(cmdw_exp_t) cmdw_exp;
+adi_fifo #(int) cmdr_lengths;
+
+// Record words accepted by the word engine to check the chained frames.
+initial begin
+  cmdw_log = new("cmdw_log", 0);
+  cmdw_exp = new("cmdw_exp", 0);
+  cmdr_lengths = new("cmdr_lengths", 0);
+
+  forever begin
+    @(posedge `DUT_I3C_FRAMING.clk);
+    if (`DUT_I3C_FRAMING.cmdw_valid && `DUT_I3C_FRAMING.cmdw_ready) begin
+      if (!cmdw_log.push(`DUT_I3C_FRAMING.cmdw)) begin
+        `FATAL(("Failed to queue accepted command word"));
+      end
+    end
+  end
+end
+
+task exp_word(input int st, input int body);
+  cmdw_exp_t word;
+  word.st   = st;
+  word.body = body;
+  if (!cmdw_exp.push(word)) begin
+    `FATAL(("Failed to queue expected command word"));
+  end
+endtask
+
+task exp_cmdr_length(input int length);
+  if (!cmdr_lengths.push(length)) begin
+    `FATAL(("Failed to queue expected receipt length"));
+  end
+endtask
+
+// Compare the logged words with the expected frame.
+task check_cmdw_log(input string name);
+  logic [`CMDW_HEADER_WIDTH+8:0] word;
+  cmdw_exp_t expected;
+  int i;
+
+  if (cmdw_log.size() != cmdw_exp.size()) begin
+    `FATAL(("%s: expected %0d words, got %0d", name, cmdw_exp.size(), cmdw_log.size()));
+  end
+  i = 0;
+  while (cmdw_exp.size()) begin
+    if (!cmdw_exp.pop(expected) || !cmdw_log.pop(word)) begin
+      `FATAL(("%s: could not dequeue word %0d", name, i));
+    end
+    // The log is 4-state, an X or Z recorded from the DUT is a mismatch.
+    if ($isunknown(word[`CMDW_HEADER_WIDTH+8:8]) || int'(word[`CMDW_HEADER_WIDTH+8:8]) != expected.st) begin
+      `FATAL(("%s: word %0d has state %0d, expected %0d", name, i, word[`CMDW_HEADER_WIDTH+8:8], expected.st));
+    end
+    if (expected.body >= 0 && ($isunknown(word[7:0]) || int'(word[7:0]) != expected.body)) begin
+      `FATAL(("%s: word %0d has body 0x%h, expected 0x%h", name, i, word[7:0], expected.body));
+    end
+    i++;
+  end
+endtask
+
+// Wait for the end of the chained commands and check the receipts.
+task check_chain_cmdr(input string name);
+  int expected_length;
+  int i;
+
+  `WAIT (`STOP, 2000000);
+  `WAIT (`DUT_I3C_REGMAP.up_irq_pending[`I3C_REGMAP_IRQ_CMDR_PENDING], 100000);
+  i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
+  i = 0;
+  while (cmdr_lengths.size()) begin
+    if (!cmdr_lengths.pop(expected_length)) begin
+      `FATAL(("%s: could not dequeue expected CMDR %0d length", name, i));
+    end
+    i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
+    print_cmdr (cmdr_fifo_data);
+    if (int'(cmdr_fifo_data[19:8]) !== expected_length) begin
+      `FATAL(("%s: CMDR %0d length %0d, expected %0d, cmdr 0x%h", name, i, cmdr_fifo_data[19:8], expected_length, cmdr_fifo_data));
+    end
+    if (cmdr_fifo_data[23:20] !== 4'd0) begin
+      `FATAL(("%s: CMDR %0d error %0d, cmdr 0x%h", name, i, cmdr_fifo_data[23:20], cmdr_fifo_data));
+    end
+    i++;
+  end
+  wait (!(`STOP));
+endtask
+
+// Chained commands (Sr between commands) involving CCCs, as in the I3C
+// specification, Section 4.3.7.
+//   SDR followed by a CCC.
+//   CCC followed by a CCC.
+//   Direct CCC addressing more than one target, the CCC code is sent once.
+task chain_i3c_test();
+  `INFO(("Chained CCC I3C Started"), ADI_VERBOSITY_LOW);
+
+  // Disable IBI
+  i3c_controller.configure_ibi(
+    .listen(1'b0),
+    .enable(1'b0));
+
+  // Change speed grade to 12.5 MHz
+  i3c_controller.set_ops(
+    .status_nop(1'b0),
+    .speed_grade(2'b11),
+    .offload_length(4'd0),
+    .mode(1'b0));
+
+  // Unmask CMDR interrupt
+  i3c_controller.set_irq_mask(
+    .daa_pending(1'b0),
+    .ibi_pending(1'b0),
+    .cmdr_pending(1'b1),
+    .ibi_almost_full(1'b0),
+    .sdi_almost_full(1'b0),
+    .sdo_almost_empty(1'b0),
+    .cmdr_almost_full(1'b0),
+    .cmd_almost_empty(1'b0));
+
+  set_auto_ack(1);
+
+  // Test #1, SDR followed by a broadcast CCC:
+  // S DA1/W 0x5a Sr 7E/W DISEC 0x0b P
+  `INFO(("Chained CCC I3C Test #1"), ADI_VERBOSITY_LOW);
+  cmdw_log.clear();
+  // {Is CCC, Bcast. header, Sr, Length, DA, RNW}
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_005a);
+  i3c_controller.set_cmd_fifo({3'b001, 12'd1, DEVICE_DA1[6:0], 1'b0});
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_000b);
+  i3c_controller.set_cmd_fifo({3'b100, 12'd1, 7'b0, 1'b0});
+  i3c_controller.set_cmd_fifo(I3C_CCC_DISEC);
+  exp_cmdr_length(1);
+  exp_cmdr_length(1);
+  check_chain_cmdr("CHAIN #1");
+  exp_word(`CMDW_START, -1);
+  exp_word(`CMDW_TARGET_ADDR_OD, {DEVICE_DA1[6:0], 1'b0});
+  exp_word(`CMDW_MSG_TX, 8'h5a);
+  exp_word(`CMDW_MSG_SR, -1);
+  exp_word(`CMDW_TARGET_ADDR_PP, {7'h7e, 1'b0});
+  exp_word(`CMDW_CCC_PP, I3C_CCC_DISEC);
+  exp_word(`CMDW_MSG_TX, 8'h0b);
+  exp_word(`CMDW_STOP_PP, -1);
+  check_cmdw_log("CHAIN #1");
+
+  // Test #2, broadcast CCC followed by a broadcast CCC:
+  // S 7E/W DISEC 0x0b Sr 7E/W RSTDAA P
+  `INFO(("Chained CCC I3C Test #2"), ADI_VERBOSITY_LOW);
+  cmdw_log.clear();
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_000b);
+  i3c_controller.set_cmd_fifo({3'b101, 12'd1, 7'b0, 1'b0});
+  i3c_controller.set_cmd_fifo(I3C_CCC_DISEC);
+  i3c_controller.set_cmd_fifo(I3C_CCC_CMD_RSTDAA);
+  i3c_controller.set_cmd_fifo(I3C_CCC_RSTDAA);
+  exp_cmdr_length(1);
+  exp_cmdr_length(0);
+  check_chain_cmdr("CHAIN #2");
+  exp_word(`CMDW_START, -1);
+  exp_word(`CMDW_BCAST_7E_W0, -1);
+  exp_word(`CMDW_CCC_PP, I3C_CCC_DISEC);
+  exp_word(`CMDW_MSG_TX, 8'h0b);
+  exp_word(`CMDW_MSG_SR, -1);
+  exp_word(`CMDW_TARGET_ADDR_PP, {7'h7e, 1'b0});
+  exp_word(`CMDW_CCC_PP, I3C_CCC_RSTDAA);
+  exp_word(`CMDW_STOP_PP, -1);
+  check_cmdw_log("CHAIN #2");
+
+  // Test #3, direct CCC to two targets, the CCC code is sent once:
+  // S 7E/W DISEC(direct) Sr DA1/W 0x0b Sr DA2/W 0x0c P
+  // The second target is addressed with a private write chained with Sr.
+  `INFO(("Chained CCC I3C Test #3"), ADI_VERBOSITY_LOW);
+  cmdw_log.clear();
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_000b);
+  i3c_controller.set_cmd_fifo({3'b101, 12'd1, DEVICE_DA1[6:0], 1'b0});
+  i3c_controller.set_cmd_fifo(I3C_CCC_DISEC_DIRECT);
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0000_000c);
+  i3c_controller.set_cmd_fifo({3'b000, 12'd1, DEVICE_DA2[6:0], 1'b0});
+  exp_cmdr_length(1);
+  exp_cmdr_length(1);
+  check_chain_cmdr("CHAIN #3");
+  exp_word(`CMDW_START, -1);
+  exp_word(`CMDW_BCAST_7E_W0, -1);
+  exp_word(`CMDW_CCC_PP, I3C_CCC_DISEC_DIRECT);
+  exp_word(`CMDW_MSG_SR, -1);
+  exp_word(`CMDW_TARGET_ADDR_PP, {DEVICE_DA1[6:0], 1'b0});
+  exp_word(`CMDW_MSG_TX, 8'h0b);
+  exp_word(`CMDW_MSG_SR, -1);
+  exp_word(`CMDW_TARGET_ADDR_PP, {DEVICE_DA2[6:0], 1'b0});
+  exp_word(`CMDW_MSG_TX, 8'h0c);
+  exp_word(`CMDW_STOP_PP, -1);
+  check_cmdw_log("CHAIN #3");
+
+  // Mask CMDR interrupt
+  i3c_controller.set_irq_mask(
+    .daa_pending(1'b0),
+    .ibi_pending(1'b0),
+    .cmdr_pending(1'b0),
+    .ibi_almost_full(1'b0),
+    .sdi_almost_full(1'b0),
+    .sdo_almost_empty(1'b0),
+    .cmdr_almost_full(1'b0),
+    .cmd_almost_empty(1'b0));
+  i3c_controller.set_irq_pending(irq_pending);
+
+  `INFO(("Chained CCC I3C Ended"), ADI_VERBOSITY_LOW);
 endtask
 
 //---------------------------------------------------------------------------

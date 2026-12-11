@@ -381,6 +381,9 @@ There is no I3C Bus VIP or I3C API in the testbench.</p>
 <li><p>Dynamic Address Assignment (DAA).</p></li>
 <li><p>Common Command Codes (CCC).</p></li>
 <li><p>Private I3C transfer.</p></li>
+<li><p>Multiple back-to-back private I3C transfers, checking that each one gets
+its CMDR receipt and that the SDO byte stream is not corrupted between
+messages.</p></li>
 <li><p>Private I2C transfer (backwards compatibility).</p></li>
 <li><p>Offload operation (SDI data is streamed to the DMA).</p></li>
 <li><p>In-band interrupt (IBI)</p></li>

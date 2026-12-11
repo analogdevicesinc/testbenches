@@ -303,6 +303,8 @@ initial begin
 
   priv_i3c_test();
 
+  priv_i3c_multi_test();
+
   priv_i2c_test();
 
   offload_i3c_test();
@@ -821,6 +823,110 @@ task priv_i3c_test();
   i3c_controller.set_irq_pending(irq_pending);
 
   `INFO(("Private Transfer I3C Ended"), ADI_VERBOSITY_LOW);
+endtask
+
+// Record sdo stream.
+logic [7:0] sdo_bytes[$];
+initial begin
+  forever begin
+    @(posedge `DUT_I3C_HOST.s_axi_aclk);
+    if (`DUT_I3C_HOST.sdo_valid & `DUT_I3C_HOST.sdo_ready) begin
+      sdo_bytes.push_back(`DUT_I3C_HOST.sdo);
+    end
+  end
+end
+
+// Compare expected sdo stream with expected.
+task check_sdo_bytes(input string name, input bit [7:0] expected[$]);
+  if (sdo_bytes.size() != expected.size()) begin
+    `FATAL(("%s: SDO bytes count mismatch, got %p", name, sdo_bytes));
+  end
+  foreach (expected[i]) begin
+    // Case inequality, so that an X or Z recorded from the DUT is a mismatch.
+    if (sdo_bytes[i] !== expected[i]) begin
+      `FATAL(("%s: SDO bytes mismatch, got %p", name, sdo_bytes));
+    end
+  end
+endtask
+
+// Two back-to-back word-aligned writes.
+task priv_i3c_multi_test();
+  // Bytes expected at the SDO stream of this test.
+  bit [7:0] sdo_expected[$] = '{8'h01, 8'h02, 8'h03, 8'h04,
+                                8'h11, 8'h12, 8'h13, 8'h14};
+
+  `INFO(("Private Multiple Transfer I3C Started"), ADI_VERBOSITY_LOW);
+
+  sdo_bytes.delete();
+
+  // Disable IBI
+  i3c_controller.configure_ibi(
+    .listen(1'b0),
+    .enable(1'b0));
+
+  // Change speed grade to 12.5 MHz
+  i3c_controller.set_ops(
+    .status_nop(1'b0),
+    .speed_grade(2'b11),
+    .offload_length(4'd0),
+    .mode(1'b0));
+
+  // Unmask CMDR interrupt
+  i3c_controller.set_irq_mask(
+    .daa_pending(1'b0),
+    .ibi_pending(1'b0),
+    .cmdr_pending(1'b1),
+    .ibi_almost_full(1'b0),
+    .sdi_almost_full(1'b0),
+    .sdo_almost_empty(1'b0),
+    .cmdr_almost_full(1'b0),
+    .cmd_almost_empty(1'b0));
+
+  set_auto_ack(1);
+
+  // message A: 4 bytes
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h0403_0201);
+  i3c_controller.set_cmd_fifo({3'b010, 12'd4, DEVICE_DA1[6:0], 1'b0});
+
+  // message B: 4 bytes
+  i3c_controller.write_sdo_fifo_data_32_bit(32'h1413_1211);
+  i3c_controller.set_cmd_fifo({3'b010, 12'd4, DEVICE_DA1[6:0], 1'b0});
+
+  `WAIT (`STOP, 2000000);
+  wait (!(`STOP));
+  `WAIT (`STOP, 100000);
+
+  // Check receipts
+  `WAIT (`DUT_I3C_REGMAP.up_irq_pending[`I3C_REGMAP_IRQ_CMDR_PENDING], 100000);
+  i3c_controller.set_irq_pending(1'b1 << `I3C_REGMAP_IRQ_CMDR_PENDING);
+
+  repeat (2) begin
+    i3c_controller.get_cmdr_fifo(cmdr_fifo_data);
+    print_cmdr (cmdr_fifo_data);
+    if (cmdr_fifo_data[19:8] !== 12'd4) begin
+      `FATAL(("MULTI: CMDR length FAILED"));
+    end
+    if (cmdr_fifo_data[23:20] !== 0) begin
+      `FATAL(("MULTI: CMDR NO_ERROR FAILED"));
+    end
+  end
+
+  // Check streamed sdo.
+  check_sdo_bytes("MULTI", sdo_expected);
+
+  // Mask CMDR interrupt
+  i3c_controller.set_irq_mask(
+    .daa_pending(1'b0),
+    .ibi_pending(1'b0),
+    .cmdr_pending(1'b0),
+    .ibi_almost_full(1'b0),
+    .sdi_almost_full(1'b0),
+    .sdo_almost_empty(1'b0),
+    .cmdr_almost_full(1'b0),
+    .cmd_almost_empty(1'b0));
+  i3c_controller.set_irq_pending(irq_pending);
+
+  `INFO(("Private Multiple Transfer I3C Ended"), ADI_VERBOSITY_LOW);
 endtask
 
 //---------------------------------------------------------------------------
